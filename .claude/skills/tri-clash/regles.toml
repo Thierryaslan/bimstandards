@@ -1,0 +1,66 @@
+# Règles de tri des clashs. À adapter à chaque projet.
+# Demande à Claude de les modifier, ou change-les ici : tout ce qui suit un # est un commentaire.
+
+[reglages]
+# Deux clashs plus proches que cette distance, sur le même mur ou la même poutre, forment un seul sujet.
+distance_regroupement_m = 0.5
+
+# Comment reconnaître le lot d'après le nom du fichier source (PROJET_CVC_R25.nwc -> CVC).
+# Un code de 4 lettres ou moins doit être isolé par un tiret, un espace, un point ou un _.
+[lots]
+STR = ["STR", "GO", "STRUCTURE", "BETON"]
+ARC = ["ARC", "ARCH", "ARCHI", "ARCHITECTE", "ARCHITECTURE"]
+CVC = ["CVC", "CVCD", "HVAC", "VENTILATION", "CHAUFFAGE"]
+PLB = ["PLB", "PLO", "PBS", "PLOMBERIE", "SANITAIRE"]
+ELE = ["ELE", "ELEC", "CFO", "CFA", "ELECTRICITE"]
+SPK = ["SPK", "SPRINKLER", "SPRINKLAGE"]
+
+# Règles lues dans l'ordre : la première qui correspond s'applique.
+# Si aucune ne correspond, le clash est classé "À arbitrer" : rien n'est écarté par défaut.
+#
+# entre              : les deux familles d'éléments en conflit (l'ordre ne compte pas)
+#                      reseau (= gaine, canalisation, cable, calorifuge, equipement),
+#                      porteur (poutre, poteau, fondation), paroi (mur, sol, toit), cloison, plafond, autre
+# penetration_max_mm : seulement si l'enfoncement est inférieur ou égal à cette valeur (tests "dur")
+# mots / sauf_mots   : seulement si un de ces mots est présent / absent dans le nom des éléments
+#                      ATTENTION : pour une traversée, l'enfoncement vaut à peu près le diamètre du réseau.
+#                      Un tube DN32 dans une dalle donne 32 mm, et il lui faut quand même un trou.
+#                      Un seuil de projet (« on ignore sous 40 mm ») se place donc APRÈS les traversées.
+# test               : seulement si le nom du test Navisworks contient ce texte
+
+[[regles]]
+nom = "Simple contact (5 mm ou moins)"
+tri = "À ignorer"
+penetration_max_mm = 5
+
+[[regles]]
+nom = "Calorifuge dans une cloison sans exigence feu repérée"
+tri = "À ignorer"
+entre = ["calorifuge", "cloison"]
+sauf_mots = ["CF", "EI", "REI", "coupe-feu", "coupe feu"]
+
+[[regles]]
+nom = "Réseau qui traverse un mur, un sol ou un toit"
+tri = "Réservation"
+entre = ["reseau", "paroi"]
+
+[[regles]]
+nom = "Réseau qui traverse une cloison"
+tri = "Réservation"
+entre = ["reseau", "cloison"]
+
+# Seuil propre au projet : enlève les # et change la valeur.
+# [[regles]]
+# nom = "Sous le seuil du projet (20 mm)"
+# tri = "À ignorer"
+# penetration_max_mm = 20
+
+[[regles]]
+nom = "Réseau dans un élément porteur (poutre, poteau, fondation)"
+tri = "À arbitrer"
+entre = ["reseau", "porteur"]
+
+[[regles]]
+nom = "Deux réseaux au même endroit"
+tri = "À arbitrer"
+entre = ["reseau", "reseau"]

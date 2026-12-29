@@ -1,2 +1,9 @@
 _site
 .sass-cache
+# Données de projet : ne jamais les publier
+suivi-clash*.xlsx
+compte-rendu-clash*.docx
+*.nwd
+*.nwf
+*.nwc
+*.rvt

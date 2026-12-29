@@ -1,0 +1,880 @@
+#!/usr/bin/env python3
+"""Regroupe, trie et compare les clashs d'un rapport XML Navisworks (Clash Detective).
+
+Exemple :
+    python tri_clash.py rapport.xml --precedent suivi-clash.xlsx --sortie dossier/
+
+Produit dans le dossier de sortie :
+    suivi-clash.xlsx         le tableau de suivi (à redonner la fois suivante avec --precedent)
+    compte-rendu-clash.docx  le compte rendu par lot (projet, à relire)
+
+Lit seulement le rapport : ne touche ni aux maquettes, ni au fichier Navisworks.
+"""
+import argparse
+import datetime as dt
+import math
+import re
+import sys
+import tomllib
+import unicodedata
+import xml.etree.ElementTree as ET
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ARBITRER, RESERVATION, IGNORER = "À arbitrer", "Réservation", "À ignorer"
+TRIS = (ARBITRER, RESERVATION, IGNORER)
+NOUVEAU, REVENU, RECLASSE, PERSISTANT = "Nouveau", "Revenu", "Reclassé", "Toujours là"
+ETATS = (NOUVEAU, REVENU, RECLASSE, PERSISTANT)
+# Navisworks confirme / le clash n'est plus dans le rapport / son test n'est plus dans le rapport / absorbé par un autre
+RESOLU, ABSENT, NON_CONTROLE, FUSIONNE = "Résolu", "Absent du rapport", "Non recontrôlé", "Fusionné"
+LOT_INCONNU = "À préciser"
+REGLES_PAR_DEFAUT = Path(__file__).resolve().parent.parent / "regles.toml"
+
+METRES = {"m": 1.0, "cm": 0.01, "mm": 0.001, "ft": 0.3048, "in": 0.0254, "km": 1000.0, "yd": 0.9144}
+RESEAUX = {"gaine", "canalisation", "cable", "calorifuge", "equipement"}
+FAMILLES = RESEAUX | {"porteur", "paroi", "cloison", "plafond", "autre"}
+EXTENSIONS = (".nwc", ".nwd", ".nwf", ".rvt", ".ifc", ".dwg", ".dgn")
+
+# Noms de catégories Revit (français et anglais, sans accents) -> famille
+CATEGORIES = {
+    "gaine": ["gaines", "gaine", "raccords de gaine", "accessoires de gaine", "gaines flexibles",
+              "ducts", "duct fittings", "duct accessories", "flex ducts"],
+    "canalisation": ["canalisations", "canalisation", "raccords de canalisation", "accessoires de canalisation",
+                     "canalisations souples", "sprinklers", "pipes", "pipe fittings", "pipe accessories",
+                     "flex pipes"],
+    "cable": ["chemins de cables", "chemin de cables", "raccords de chemins de cables", "conduits",
+              "raccords de conduits", "cable trays", "cable tray fittings", "conduit fittings"],
+    "calorifuge": ["isolations des gaines", "isolation des gaines", "isolations des canalisations",
+                   "isolation des canalisations", "duct insulations", "pipe insulations",
+                   "duct insulation", "pipe insulation"],
+    "equipement": ["equipement de genie climatique", "bouches d'aeration", "appareils sanitaires",
+                   "equipement electrique", "luminaires", "mechanical equipment", "air terminals",
+                   "plumbing fixtures", "electrical equipment", "lighting fixtures"],
+    "porteur": ["ossature", "poteaux porteurs", "fondations", "poutres", "structural framing",
+                "structural columns", "structural foundations"],
+    "paroi": ["murs", "sols", "toits", "walls", "floors", "roofs"],
+    "plafond": ["plafonds", "ceilings"],
+}
+CATEGORIE_EXACTE = {nom: fam for fam, noms in CATEGORIES.items() for nom in noms}
+
+# Repli quand la catégorie exacte est absente (IFC, DWG...). L'ordre compte.
+INDICES = [
+    ("calorifuge", r"calorifuge|(duct|pipe) insulation"),
+    ("cloison", r"\bcloisons?\b|\bpartitions?\b"),
+    ("cable", r"chemins? de cables?|cable ?tray|ifccablecarrier"),
+    ("canalisation", r"canalisation|\btubes?\b|tuyau|\bpipes?\b|ifcpipe"),
+    ("porteur", r"\bpoutres?\b|\bpoteaux?\b|fondation|\bbeams?\b|\bcolumns?\b|ifcbeam|ifccolumn|ifcfooting"),
+    ("paroi", r"\bmurs?\b|\bvoiles?\b|\bdalles?\b|\bplanchers?\b|\bwalls?\b|\bslabs?\b|ifcwall|ifcslab|ifcroof"),
+    ("plafond", r"plafond|\bceilings?\b|ifccovering"),
+    ("gaine", r"\bgaines?\b|\bducts?\b|ifcduct"),
+]
+
+
+def simplifier(texte):
+    """Minuscules, sans accents : « Chemins de câbles » -> « chemins de cables »."""
+    texte = unicodedata.normalize("NFKD", texte or "")
+    return "".join(c for c in texte if not unicodedata.combining(c)).lower().strip()
+
+
+def contient_mot(texte, mot):
+    return re.search(rf"(?<![a-z0-9]){re.escape(simplifier(mot))}(?![a-z])", simplifier(texte)) is not None
+
+
+# --------------------------------------------------------------------------- données
+
+@dataclass
+class Element:
+    id: str = ""
+    nom: str = ""
+    fichier: str = ""
+    chemin: list = field(default_factory=list)
+    lot: str = LOT_INCONNU
+    famille: str = "autre"
+
+    @property
+    def cle(self):
+        return f"{self.lot}#{self.id}" if self.id else f"{self.lot}#{'/'.join(self.chemin)}"
+
+
+@dataclass
+class Clash:
+    test: str
+    type_test: str
+    nom: str
+    guid: str
+    statut: str
+    distance_mm: float | None
+    point: tuple | None
+    repere: str
+    niveau: str
+    groupe: str
+    a: Element
+    b: Element
+    tri: str = ARBITRER
+    raison: str = ""
+
+    @property
+    def cle(self):
+        """Identité stable d'une semaine à l'autre, même si le fichier change d'indice."""
+        if self.a.id and self.b.id:
+            return " | ".join([self.test, *sorted((self.a.cle, self.b.cle))])
+        return ""
+
+
+@dataclass
+class Sujet:
+    clashs: list
+    mobile: Element
+    numero: str = ""
+    etat: str = NOUVEAU
+    suivi: dict = field(default_factory=dict)
+    avant: dict = field(default_factory=dict)
+
+    @property
+    def tri(self):
+        return self.clashs[0].tri
+
+    @property
+    def tri_final(self):
+        valide = self.suivi.get("Tri validé")
+        return valide if valide in TRIS else self.tri
+
+    @property
+    def raison(self):
+        return Counter(c.raison for c in self.clashs).most_common(1)[0][0]
+
+    @property
+    def elements(self):
+        """(éléments du réseau concerné, éléments en face), sans doublon."""
+        ici, face = {}, {}
+        for c in self.clashs:
+            x, y = orienter(c)
+            ici.setdefault(x.cle, x)
+            face.setdefault(y.cle, y)
+        return list(ici.values()), list(face.values())
+
+    @property
+    def lots(self):
+        ici, face = self.elements
+        return list(dict.fromkeys(e.lot for e in ici + face))
+
+    @property
+    def niveaux(self):
+        return list(dict.fromkeys(c.niveau for c in self.clashs if c.niveau))
+
+    @property
+    def titre(self):
+        ici, face = self.elements
+        def libelle(elements):
+            nom = Counter(e.nom or e.famille for e in elements).most_common(1)[0][0]
+            return nom if len(elements) == 1 else f"{nom} (x{len(elements)})"
+        return f"{libelle(ici)} / {libelle(face)}"
+
+    @property
+    def penetration_mm(self):
+        valeurs = [-c.distance_mm for c in self.clashs if c.distance_mm is not None and c.distance_mm < 0]
+        return round(max(valeurs)) if valeurs else None
+
+
+# --------------------------------------------------------------------------- lecture
+
+def _texte(noeud, chemin):
+    trouve = noeud.find(chemin)
+    return (trouve.text or "").strip() if trouve is not None else ""
+
+
+def _nombre(valeur):
+    try:
+        return float(str(valeur).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+
+
+def trouver_lot(textes, lots):
+    for texte in textes:
+        for lot, mots in lots.items():
+            for mot in mots:
+                mot_s, texte_s = simplifier(mot), simplifier(texte)
+                if len(mot_s) <= 4:
+                    if re.search(rf"(?<![a-z0-9]){re.escape(mot_s)}(?![a-z0-9])", texte_s):
+                        return lot
+                elif mot_s in texte_s:
+                    return lot
+    return LOT_INCONNU
+
+
+def trouver_famille(noeuds):
+    propres = [simplifier(n) for n in noeuds]
+    famille = next((CATEGORIE_EXACTE[n] for n in propres if n in CATEGORIE_EXACTE), None)
+    tout = " / ".join(propres)
+    if famille == "paroi" and re.search(INDICES[1][1], tout):
+        return "cloison"
+    if famille:
+        return famille
+    return next((fam for fam, motif in INDICES if re.search(motif, tout)), "autre")
+
+
+def lire_element(noeud, lots):
+    chemin = [(n.text or "").strip() for tag in ("pathlink/node", "pathlink/path") for n in noeud.findall(tag)]
+    chemin = [n for n in chemin if n]
+    calque = _texte(noeud, "layer")
+    fichiers = [n for n in chemin if n.lower().endswith(EXTENSIONS)]
+    proprietes = {simplifier(_texte(n, "name")): _texte(n, "value")
+                  for tag in ("objectattribute", "smarttags/smarttag") for n in noeud.findall(tag)}
+
+    identifiant = ""
+    for nom, valeur in proprietes.items():
+        chiffres = re.search(r"\d+", valeur)
+        if chiffres and re.search(r"\bid\b", nom) and "guid" not in nom:
+            identifiant = chiffres.group()
+            break
+
+    # Le nom du fichier et celui du niveau (« Toiture », « Dalle haute ») ne disent rien de l'élément.
+    utiles = [n for n in chemin if n not in fichiers and n != calque
+              and simplifier(n) not in ("file", "fichier", "solid", "solide")]
+    nom = next((v for k, v in proprietes.items()
+                if re.search(r"(item|element).*(name|nom)|(name|nom).*(item|element)", k) and v), "")
+    if not nom or simplifier(nom) in ("solid", "solide"):
+        nom = utiles[-1] if utiles else ""
+    return Element(id=identifiant, nom=nom, fichier=fichiers[-1] if fichiers else "", chemin=chemin,
+                   # Le fichier le plus précis d'abord : une maquette liée est dans un fichier hôte.
+                   lot=trouver_lot(list(reversed(fichiers)), lots),
+                   famille=trouver_famille(utiles + [nom]))
+
+
+def lire_rapport(chemin, lots):
+    """Renvoie (clashs, noms des tests, alertes)."""
+    try:
+        racine = ET.parse(chemin).getroot()
+    except ET.ParseError as e:
+        raise SystemExit(f"{chemin} n'est pas un XML lisible ({e}). Vérifie que le format choisi est bien XML.")
+    tests = list(racine.iter("clashtest"))
+    if not tests:
+        raise SystemExit(f"{chemin} ne contient aucun test de clash. Il faut le rapport de l'onglet Rapport du "
+                         "Clash Detective, au format XML, et non l'export des tests.")
+
+    lot_xml = racine.find(".//batchtest")
+    unite = (racine.get("units") or (lot_xml.get("units") if lot_xml is not None else "") or "").lower()
+    alertes = []
+    if unite not in METRES:
+        alertes.append(f"Unité du rapport inconnue ({unite or 'absente'}) : mètres supposés.")
+    echelle = METRES.get(unite, 1.0)
+    clashs, incomplets, sans_detail = [], 0, 0
+
+    def lire_resultat(noeud, test, groupe):
+        nonlocal incomplets
+        objets = [lire_element(o, lots) for o in noeud.findall("clashobjects/clashobject")]
+        if len(objets) != 2:
+            incomplets += 1
+            return
+        distance = _nombre(noeud.get("distance"))
+        pos = noeud.find("clashpoint/pos3f")
+        xyz = tuple(_nombre(pos.get(k)) for k in "xyz") if pos is not None else (None,)
+        repere, _, niveau = _texte(noeud, "gridlocation").rpartition(" : ")
+        if not niveau:
+            niveau = next((_texte(o, "layer") for o in noeud.findall("clashobjects/clashobject")
+                           if _texte(o, "layer")), "")
+        clashs.append(Clash(
+            test=test.get("name", ""), type_test=(test.get("test_type") or "").lower(),
+            nom=noeud.get("name", ""), guid=noeud.get("guid", ""), statut=(noeud.get("status") or "").lower(),
+            distance_mm=None if distance is None else distance * echelle * 1000,
+            point=None if None in xyz else tuple(v * echelle for v in xyz),
+            repere=repere.strip(), niveau=niveau.strip(), groupe=groupe, a=objets[0], b=objets[1]))
+
+    def parcourir(noeud, test, groupe=""):
+        nonlocal sans_detail
+        for enfant in noeud:
+            if enfant.tag == "clashresult":
+                lire_resultat(enfant, test, groupe)
+            elif enfant.tag == "clashgroup":
+                nom = enfant.get("name", "")
+                if enfant.find(".//clashresult") is not None:
+                    parcourir(enfant, test, nom)
+                elif enfant.find("clashobjects") is not None:
+                    lire_resultat(enfant, test, nom)
+                else:
+                    sans_detail += 1
+            elif enfant.tag == "clashresults":
+                parcourir(enfant, test, groupe)
+
+    for test in tests:
+        parcourir(test, test)
+
+    if incomplets:
+        alertes.append(f"{incomplets} clash(s) sans leurs deux éléments : non traités.")
+    if sans_detail:
+        alertes.append(f"{sans_detail} groupe(s) Navisworks exportés sans le détail de leurs clashs : non traités. "
+                       "Dans l'onglet Rapport, inclus les clashs individuels des groupes.")
+    elements = [e for c in clashs for e in (c.a, c.b)]
+    sans_id = sum(1 for c in clashs if not (c.a.id and c.b.id))
+    if sans_id:
+        alertes.append(f"{sans_id} clash(s) sans ID d'élément : comparaison d'une semaine à l'autre moins fiable.")
+    inconnus = sorted({e.fichier or "(fichier non indiqué)" for e in elements if e.lot == LOT_INCONNU})
+    if inconnus:
+        alertes.append("Lot non reconnu pour : " + ", ".join(inconnus) + ". À ajouter dans [lots] de regles.toml.")
+    autres = Counter(e.nom for e in elements if e.famille == "autre")
+    if autres:
+        alertes.append(f"{sum(autres.values())} élément(s) de nature non reconnue, dont : "
+                       + ", ".join(n or "(sans nom)" for n, _ in autres.most_common(5)))
+    return clashs, {t.get("name", "") for t in tests}, alertes
+
+
+# --------------------------------------------------------------------------- tri
+
+def charger_regles(chemin):
+    try:
+        regles = tomllib.loads(Path(chemin).read_text(encoding="utf-8-sig"))
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        raise SystemExit(f"Règles illisibles ({chemin}) : {e}")
+    connues = {"nom", "tri", "entre", "penetration_max_mm", "mots", "sauf_mots", "test"}
+    for r in regles.get("regles", []):
+        nom = r.get("nom", "(sans nom)")
+        if r.get("tri") not in TRIS:
+            raise SystemExit(f"Règle « {nom} » : tri doit valoir {', '.join(TRIS)}.")
+        if set(r) - connues:
+            raise SystemExit(f"Règle « {nom} » : champ inconnu {', '.join(sorted(set(r) - connues))}.")
+        entre = r.get("entre")
+        if entre is not None and (len(entre) != 2 or set(entre) - FAMILLES - {"reseau"}):
+            raise SystemExit(f"Règle « {nom} » : entre doit citer deux familles parmi reseau, "
+                             + ", ".join(sorted(FAMILLES)) + ".")
+        if not set(r) - {"nom", "tri"} and r["tri"] == IGNORER:
+            raise SystemExit(f"Règle « {nom} » : sans condition, elle écarterait tous les clashs.")
+    return regles
+
+
+def _est(element, famille):
+    return element.famille in RESEAUX if famille == "reseau" else element.famille == famille
+
+
+def correspond(regle, c):
+    if "entre" in regle:
+        f, g = regle["entre"]
+        if not ((_est(c.a, f) and _est(c.b, g)) or (_est(c.a, g) and _est(c.b, f))):
+            return False
+    if "penetration_max_mm" in regle:
+        # Un doublon a une distance nulle et un test de jeu une distance positive : ce ne sont pas des contacts.
+        if not c.type_test.startswith("hard") or c.distance_mm is None or c.distance_mm > 0:
+            return False
+        if -c.distance_mm > regle["penetration_max_mm"] + 1e-6:
+            return False
+    noms = " / ".join([c.a.nom, c.b.nom, *c.a.chemin, *c.b.chemin])
+    if "mots" in regle and not any(contient_mot(noms, m) for m in regle["mots"]):
+        return False
+    if "sauf_mots" in regle and any(contient_mot(noms, m) for m in regle["sauf_mots"]):
+        return False
+    return "test" not in regle or simplifier(regle["test"]) in simplifier(c.test)
+
+
+def trier(clashs, regles):
+    for c in clashs:
+        if c.statut == "approved":
+            c.tri, c.raison = IGNORER, "Déjà approuvé dans Navisworks"
+            continue
+        regle = next((r for r in regles.get("regles", []) if correspond(r, c)), None)
+        c.tri, c.raison = (regle["tri"], regle["nom"]) if regle else (ARBITRER, "Aucune règle ne correspond")
+
+
+def traversees_ecartees(clashs, regles):
+    """Un seuil d'enfoncement trop haut écarte de vraies réservations : on le signale."""
+    seuils = {r["nom"]: r["penetration_max_mm"] for r in regles.get("regles", [])
+              if r["tri"] == IGNORER and "penetration_max_mm" in r}
+    n = Counter(c.raison for c in clashs if c.tri == IGNORER and seuils.get(c.raison, 0) > 10
+                and any(_est(x, "reseau") and y.famille in ("paroi", "cloison") for x, y in ((c.a, c.b), (c.b, c.a))))
+    return [f"La règle « {nom} » écarte {k} traversée(s) de mur, dalle ou cloison. Pour une traversée, l'enfoncement "
+            "vaut à peu près le diamètre du réseau : une réservation est sans doute nécessaire quand même. "
+            "Place cette règle après celles des traversées." for nom, k in n.items()]
+
+
+# --------------------------------------------------------------------------- regroupement
+
+def orienter(c, frequence=None):
+    """Place d'abord l'élément à déplacer en priorité : le réseau, sinon le plus souvent en conflit."""
+    if hasattr(c, "_sens"):
+        return c._sens
+    ra, rb = c.a.famille in RESEAUX, c.b.famille in RESEAUX
+    if ra != rb:
+        sens = (c.a, c.b) if ra else (c.b, c.a)
+    else:
+        f = frequence or {}
+        sens = (c.a, c.b) if (f.get(c.a.cle, 0), c.a.cle) >= (f.get(c.b.cle, 0), c.b.cle) else (c.b, c.a)
+    c._sens = sens
+    return sens
+
+
+def regrouper(clashs, distance_m):
+    frequence = Counter(e.cle for c in clashs for e in (c.a, c.b))
+    parent = list(range(len(clashs)))
+
+    def racine(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    premiers, par_support = {}, defaultdict(list)
+    for i, c in enumerate(clashs):
+        x, y = orienter(c, frequence)
+        # Un réseau qui touche 12 poutres = 1 arbitrage. Un réseau qui traverse 3 murs = 3 réservations.
+        # Les clashs ignorés tiennent sur une ligne par motif, lots et niveau.
+        if c.tri == IGNORER:
+            cle = (c.tri, c.raison, x.lot, y.lot, c.niveau)
+        else:
+            cle = (c.tri, x.cle, y.lot) + ((y.cle,) if c.tri == RESERVATION else ())
+        parent[racine(i)] = racine(premiers.setdefault(cle, i))
+        if c.point and c.tri != IGNORER:
+            par_support[(c.tri, x.lot, y.cle)].append(i)
+
+    # Une gaine, son coude et son calorifuge au même endroit sur la même poutre : même sujet.
+    for indices in par_support.values():
+        indices.sort(key=lambda i: clashs[i].point[0])
+        for rang, i in enumerate(indices):
+            for j in indices[rang + 1:]:
+                if clashs[j].point[0] - clashs[i].point[0] > distance_m:
+                    break
+                if math.dist(clashs[i].point, clashs[j].point) <= distance_m:
+                    parent[racine(j)] = racine(i)
+
+    paquets = defaultdict(list)
+    for i, c in enumerate(clashs):
+        paquets[racine(i)].append(c)
+    sujets = [Sujet(clashs=p, mobile=orienter(p[0])[0]) for p in paquets.values()]
+    sujets.sort(key=lambda s: (TRIS.index(s.tri), -len(s.clashs), s.lots, s.titre))
+    return sujets
+
+
+# --------------------------------------------------------------------------- comparaison
+
+SUIVI = ("Tri validé", "Responsable", "Échéance", "Commentaire")
+
+
+@dataclass
+class Ancien:
+    """Un sujet de la fois précédente."""
+    numero: str
+    ligne: dict
+    traces: set = field(default_factory=set)  # (test, clé, guid) de chacun de ses clashs
+    sorti: bool = False
+
+    @property
+    def tests(self):
+        return {test for test, _, _ in self.traces}
+
+    @property
+    def reperes(self):
+        return {x for _, cle, guid in self.traces for x in (cle, guid) if x}
+
+
+@dataclass
+class Bilan:
+    """Ce qui n'est plus dans la liste active."""
+    sortis: list = field(default_factory=list)          # résolus, absents ou fusionnés cette fois-ci
+    non_controles: list = field(default_factory=list)
+    historique: list = field(default_factory=list)      # sortis lors des fois précédentes
+    alertes: list = field(default_factory=list)
+
+
+def anciens_depuis_sujets(sujets):
+    return [Ancien(s.numero, ligne_sujet(s), {(c.test, c.cle, c.guid) for c in s.clashs}) for s in sujets]
+
+
+def lire_suivi(chemin):
+    from openpyxl import load_workbook
+    classeur = load_workbook(chemin, data_only=True)
+    if not {"Sujets", "Détail"} <= set(classeur.sheetnames):
+        raise SystemExit(f"{chemin} n'est pas un suivi produit par cet outil (onglets Sujets et Détail attendus).")
+
+    def lignes(nom):
+        if nom not in classeur.sheetnames:
+            return []
+        rangs = classeur[nom].iter_rows(values_only=True)
+        entete = next(rangs, ())
+        return [dict(zip(entete, r)) for r in rangs if any(v is not None for v in r)]
+
+    anciens = {l["N°"]: Ancien(l["N°"], l, sorti=onglet == "Sortis")
+               for onglet in ("Sortis", "Non recontrôlés", "Sujets") for l in lignes(onglet) if l.get("N°")}
+    for l in lignes("Détail") + lignes("Mémoire"):
+        if l.get("N°") in anciens:
+            anciens[l["N°"]].traces.add((l.get("Test") or "", l.get("Clé") or "", l.get("GUID") or ""))
+    return list(anciens.values())
+
+
+def _rang(numero):
+    chiffres = re.search(r"\d+", str(numero))
+    return int(chiffres.group()) if chiffres else 0
+
+
+def comparer(sujets, anciens, tests, resolus=frozenset()):
+    """Fixe l'état et le numéro de chaque sujet, et dit ce que deviennent les anciens. Renvoie un Bilan.
+
+    tests : noms des tests du nouveau rapport. resolus : clés et GUID des clashs que Navisworks dit résolus.
+    """
+    bilan = Bilan()
+    # Un sujet encore actif l'emporte sur un sujet sorti qui aurait porté le même clash.
+    connus = {r: a for a in sorted(anciens, key=lambda a: not a.sorti) for r in a.reperes}
+    index = {a.numero: a for a in anciens}
+    repris, destination, liens = set(), {}, []
+    for s in sujets:
+        votes, inedits = Counter(), 0
+        for c in s.clashs:
+            a = connus.get(c.cle) or connus.get(c.guid)
+            if a:
+                votes[a.numero] += 1
+            else:
+                inedits += 1
+        for n, v in votes.items():
+            if v > destination.get(n, (0, None))[0]:
+                destination[n] = (v, s)
+        liens.append((s, votes, inedits))
+
+    def ecart(s, n):
+        return index[n].sorti, index[n].ligne.get("Tri proposé") != s.tri
+
+    # D'abord les sujets inchangés, puis les reclassés et les revenus. Si un ancien sujet s'est scindé,
+    # celui qui garde le plus de clashs conserve le numéro.
+    def priorite(lien):
+        s, votes, _ = lien
+        return min(((*ecart(s, n), -v) for n, v in votes.items()), default=(True, True, 0))
+
+    for s, votes, inedits in sorted(liens, key=priorite):
+        if not votes:
+            continue
+        ordre = sorted(votes, key=lambda n: (*ecart(s, n), -votes[n]))
+        source = index[ordre[0]]
+        etait_sorti, reclasse = ecart(s, source.numero)
+        s.etat = REVENU if etait_sorti else RECLASSE if reclasse else PERSISTANT
+        s.suivi = {k: source.ligne.get(k) for k in SUIVI}
+        s.avant = {k: source.ligne.get(k) for k in ("Tri proposé", "Clashs", "Enfoncement max (mm)")}
+        libre = next((n for n in ordre if n not in repris), None)
+        if libre:
+            s.numero = libre
+            repris.add(libre)
+        # Un « À ignorer » validé à la main ne doit pas masquer un sujet qui a changé ou empiré.
+        if s.suivi.get("Tri validé") == IGNORER and s.tri != IGNORER:
+            enfoncement = s.avant["Enfoncement max (mm)"] or 0
+            pire = (s.penetration_mm or 0) > enfoncement + 10
+            if s.etat != PERSISTANT or inedits or pire:
+                s.suivi["Tri validé"] = None
+                motif = (f"{inedits} nouveau(x) clash(s)" if inedits else
+                         f"enfoncement passé de {enfoncement} à {s.penetration_mm} mm" if pire else s.etat.lower())
+                bilan.alertes.append(f"{s.numero or s.titre} était validé « {IGNORER} » mais a changé ({motif}) : "
+                                     "à revalider.")
+        elif s.etat == RECLASSE and s.tri_final == IGNORER:
+            bilan.alertes.append(f"{s.numero or s.titre} ({s.titre}) passe de « {s.avant['Tri proposé']} » à "
+                                 f"« {IGNORER} » : règle « {s.raison} ».")
+
+    suivant = max((_rang(n) for n in index), default=0) + 1
+    for s in sujets:
+        if not s.numero:
+            s.numero = f"S-{suivant:03d}"
+            suivant += 1
+
+    jour = dt.date.today()
+    for a in anciens:
+        if a.numero in repris:
+            continue
+        if a.sorti:
+            bilan.historique.append(a)
+        elif a.numero in destination:
+            s = destination[a.numero][1]
+            a.ligne = {**a.ligne, "État": f"{FUSIONNE} dans {s.numero}", "Sorti le": jour}
+            bilan.sortis.append(a)
+            bilan.alertes.append(f"{a.numero} ({a.ligne.get('Sujet')}, {a.ligne.get('Tri proposé')}) est maintenant "
+                                 f"compté dans {s.numero} ({s.tri_final}).")
+        elif not a.traces or not a.tests <= tests:
+            # Un test absent du nouveau rapport ne prouve pas que ses clashs sont réglés.
+            a.ligne = {**a.ligne, "État": NON_CONTROLE}
+            bilan.non_controles.append(a)
+        else:
+            a.ligne = {**a.ligne, "État": RESOLU if a.reperes & resolus else ABSENT, "Sorti le": jour}
+            bilan.sortis.append(a)
+    return bilan
+
+
+# --------------------------------------------------------------------------- sorties
+
+MAX_LIGNES_WORD = 100  # par tableau : au-delà, le compte rendu devient illisible
+
+COLONNES = ["N°", "Tri proposé", "Tri validé", "État", "Sujet", "Lots", "Niveau", "Repère", "Clashs",
+            "Clashs avant", "Enfoncement max (mm)", "Enfoncement avant (mm)", "Pourquoi", "ID côté 1", "ID côté 2",
+            "Responsable", "Échéance", "Commentaire"]
+LARGEURS = [8, 14, 14, 13, 52, 12, 14, 16, 8, 8, 13, 13, 38, 24, 24, 16, 12, 40]
+
+
+def ligne_sujet(s):
+    ici, face = s.elements
+    ids = lambda elements: ";".join(dict.fromkeys(e.id for e in elements if e.id))
+    reperes = list(dict.fromkeys(c.repere for c in s.clashs if c.repere))
+    return {"N°": s.numero, "Tri proposé": s.tri, "État": s.etat, "Sujet": s.titre,
+            "Lots": " / ".join(s.lots), "Niveau": ", ".join(s.niveaux),
+            "Repère": ", ".join(reperes[:3]) + ("…" if len(reperes) > 3 else ""), "Clashs": len(s.clashs),
+            "Clashs avant": s.avant.get("Clashs"), "Enfoncement max (mm)": s.penetration_mm,
+            "Enfoncement avant (mm)": s.avant.get("Enfoncement max (mm)"), "Pourquoi": s.raison,
+            "ID côté 1": ids(ici), "ID côté 2": ids(face), **{k: s.suivi.get(k) for k in SUIVI}}
+
+
+def decompte(bilan):
+    """Lignes « titre, nombre » communes à l'Excel et à l'affichage."""
+    etats = Counter(FUSIONNE if a.ligne["État"].startswith(FUSIONNE) else a.ligne["État"] for a in bilan.sortis)
+    return [(titre, n) for titre, n in (
+        ("Résolus (confirmés par Navisworks)", etats[RESOLU]),
+        ("Absents du rapport (à confirmer)", etats[ABSENT]),
+        ("Fusionnés avec un autre sujet", etats[FUSIONNE]),
+        ("Non recontrôlés (test absent)", len(bilan.non_controles))) if n or titre.startswith("Résolus")]
+
+
+def ecrire_excel(chemin, sujets, bilan, alertes, source):
+    from openpyxl import Workbook
+    from openpyxl.formatting.rule import CellIsRule
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.datavalidation import DataValidation
+    from openpyxl.worksheet.properties import PageSetupProperties
+
+    entete = PatternFill("solid", fgColor="1F3A4D")
+    saisie = PatternFill("solid", fgColor="FFF8E1")
+    teintes = {ARBITRER: "F8D7DA", RESERVATION: "D6E9F8", IGNORER: "E9ECEF"}
+    classeur = Workbook()
+
+    def poser(cellule, valeur):
+        cellule.value = valeur
+        if isinstance(valeur, str) and valeur.startswith("="):
+            cellule.data_type = "s"  # un nom d'élément n'est jamais une formule
+
+    def tableau(titre, colonnes, lignes, largeurs):
+        f = classeur.create_sheet(titre)
+        for j, nom in enumerate(colonnes, 1):
+            c = f.cell(1, j, nom)
+            c.font, c.fill = Font(name="Calibri", bold=True, color="FFFFFF"), entete
+            c.alignment = Alignment(wrap_text=True, vertical="center")
+            f.column_dimensions[get_column_letter(j)].width = largeurs[j - 1]
+        for i, ligne in enumerate(lignes, 2):
+            for j, nom in enumerate(colonnes, 1):
+                c = f.cell(i, j)
+                poser(c, ligne.get(nom))
+                c.alignment = Alignment(wrap_text=True, vertical="top")
+                if nom in ("Échéance", "Sorti le"):
+                    c.number_format = "dd/mm/yyyy"
+        f.freeze_panes = "A2"
+        f.auto_filter.ref = f"A1:{get_column_letter(len(colonnes))}{max(len(lignes) + 1, 1)}"
+        f.page_setup.orientation, f.page_setup.fitToWidth, f.page_setup.fitToHeight = "landscape", 1, 0
+        f.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+        return f
+
+    # Résumé
+    r = classeur.active
+    r.title = "Résumé"
+    r.column_dimensions["A"].width = 34
+    for lettre in "BCDEFG":
+        r.column_dimensions[lettre].width = 15
+    r["A1"], r["A1"].font = "Suivi des clashs", Font(name="Calibri", bold=True, size=16)
+    r["A2"] = f"Rapport : {source}, traité le {dt.date.today():%d/%m/%Y}"
+    r.append([])
+    r.append(["Tri", *ETATS, "Total sujets", "Total clashs"])
+    for tri in TRIS:
+        du_tri = [s for s in sujets if s.tri_final == tri]
+        r.append([tri, *(sum(s.etat == e for s in du_tri) for e in ETATS),
+                  len(du_tri), sum(len(s.clashs) for s in du_tri)])
+    r.append(["Total", *(sum(r.cell(l, k).value for l in range(5, 8)) for k in range(2, 8))])
+    for titre, n in decompte(bilan):
+        r.append([titre, *[None] * len(ETATS), n])
+    r.append([])
+    ligne_lots = r.max_row + 2
+    r.cell(ligne_lots, 1, "Lots en conflit")
+    r.cell(ligne_lots, 2, "Sujets actifs")
+    paires = Counter(" / ".join(sorted(s.lots)) for s in sujets if s.tri_final != IGNORER)
+    for paire, n in paires.most_common():
+        r.append([paire, n])
+    for l in (4, ligne_lots):
+        for c in r[l]:
+            if c.value:
+                c.font, c.fill = Font(name="Calibri", bold=True, color="FFFFFF"), entete
+    if alertes:
+        debut = r.max_row + 2
+        r.cell(debut, 1, "À vérifier").font = Font(name="Calibri", bold=True)
+        for i, texte in enumerate(alertes, debut + 1):
+            r.merge_cells(start_row=i, end_row=i, start_column=1, end_column=7)
+            poser(r.cell(i, 1), texte)
+            r.cell(i, 1).alignment = Alignment(wrap_text=True, vertical="top")
+            r.row_dimensions[i].height = 15 * (len(texte) // 85 + 1)
+
+    r.page_setup.orientation, r.page_setup.fitToWidth, r.page_setup.fitToHeight = "landscape", 1, 0
+    r.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+    for ligne in r.iter_rows(min_row=4, min_col=2, max_col=7):
+        for c in ligne:
+            c.alignment = Alignment(horizontal="right", vertical="top")
+
+    # Sujets
+    f = tableau("Sujets", COLONNES, [ligne_sujet(s) for s in sujets], LARGEURS)
+    f.freeze_panes = "B2"
+    fin = max(len(sujets) + 1, 2)
+    for nom in SUIVI:
+        lettre = get_column_letter(COLONNES.index(nom) + 1)
+        for i in range(2, len(sujets) + 2):
+            f[f"{lettre}{i}"].fill = saisie
+    for nom in ("Tri proposé", "Tri validé"):
+        lettre = get_column_letter(COLONNES.index(nom) + 1)
+        for tri, teinte in teintes.items():
+            f.conditional_formatting.add(f"{lettre}2:{lettre}{fin}", CellIsRule(
+                operator="equal", formula=[f'"{tri}"'], fill=PatternFill("solid", bgColor=teinte)))
+    liste = DataValidation(type="list", formula1=f'"{",".join(TRIS)}"', allow_blank=True)
+    f.add_data_validation(liste)
+    lettre = get_column_letter(COLONNES.index("Tri validé") + 1)
+    liste.add(f"{lettre}2:{lettre}{fin}")
+
+    sorties = COLONNES + ["Sorti le"]
+    tableau("Sortis", sorties, [a.ligne for a in bilan.sortis + bilan.historique], LARGEURS + [12])
+    if bilan.non_controles:
+        tableau("Non recontrôlés", COLONNES, [a.ligne for a in bilan.non_controles], LARGEURS)
+
+    detail = [{"N°": s.numero, "Test": c.test, "Clash": c.nom, "Groupe Navisworks": c.groupe,
+               "Statut Navisworks": c.statut, "Distance (mm)": None if c.distance_mm is None else round(c.distance_mm, 1),
+               "Niveau": c.niveau, "Repère": c.repere,
+               "X (m)": c.point and round(c.point[0], 3), "Y (m)": c.point and round(c.point[1], 3),
+               "Z (m)": c.point and round(c.point[2], 3),
+               "Élément 1": c.a.nom, "ID 1": c.a.id, "Fichier 1": c.a.fichier,
+               "Élément 2": c.b.nom, "ID 2": c.b.id, "Fichier 2": c.b.fichier,
+               "Clé": c.cle, "GUID": c.guid} for s in sujets for c in s.clashs]
+    colonnes = ["N°", "Test", "Clash", "Groupe Navisworks", "Statut Navisworks", "Distance (mm)", "Niveau", "Repère",
+                "X (m)", "Y (m)", "Z (m)", "Élément 1", "ID 1", "Fichier 1", "Élément 2", "ID 2", "Fichier 2",
+                "Clé", "GUID"]
+    tableau("Détail", colonnes, detail, [8, 24, 12, 18, 12, 11, 14, 12, 10, 10, 10, 34, 12, 26, 34, 12, 26, 40, 38])
+    # Onglet masqué : de quoi reconnaître un sujet sorti ou non recontrôlé s'il revient.
+    memoire = [{"N°": a.numero, "Test": test, "Clé": cle, "GUID": guid}
+               for a in bilan.sortis + bilan.historique + bilan.non_controles for test, cle, guid in sorted(a.traces)]
+    tableau("Mémoire", ["N°", "Test", "Clé", "GUID"], memoire, [8, 24, 40, 38]).sheet_state = "hidden"
+    classeur.save(chemin)
+
+
+def ecrire_compte_rendu(chemin, sujets, bilan, source):
+    from docx import Document
+    from docx.enum.section import WD_ORIENT
+    from docx.shared import Cm, Pt
+
+    doc = Document()
+    section = doc.sections[0]
+    section.orientation = WD_ORIENT.LANDSCAPE
+    section.page_width, section.page_height = Cm(29.7), Cm(21)
+    section.left_margin = section.right_margin = Cm(1.8)
+    doc.styles["Normal"].font.name, doc.styles["Normal"].font.size = "Calibri", Pt(10)
+    doc.add_heading("Synthèse : compte rendu des clashs", 0)
+    actifs = [s for s in sujets if s.tri_final != IGNORER]
+    doc.add_paragraph(f"Projet de compte rendu du {dt.date.today():%d/%m/%Y}, à relire avant diffusion. Rapport : {source}.")
+    doc.add_paragraph(
+        f"{sum(s.tri_final == ARBITRER for s in actifs)} sujet(s) à arbitrer, "
+        f"{sum(s.tri_final == RESERVATION for s in actifs)} réservation(s) à prévoir, "
+        f"dont {sum(s.etat == NOUVEAU for s in actifs)} nouveau(x).")
+
+    entetes = ["N°", "Sujet", "Avec", "Niveau", "Repère", "Clashs", "État", "Commentaire"]
+    largeurs = [1.6, 8.2, 1.8, 2.4, 3.0, 2.3, 2.2, 4.6]
+    for lot in sorted({l for s in actifs for l in s.lots}):
+        doc.add_heading(f"Lot {lot}", 1)
+        for tri, titre in ((ARBITRER, "À arbitrer"), (RESERVATION, "Réservations à prévoir")):
+            du_lot = [s for s in actifs if lot in s.lots and s.tri_final == tri]
+            if not du_lot:
+                continue
+            doc.add_heading(titre, 2)
+            t = doc.add_table(rows=1, cols=len(entetes), style="Light Grid Accent 1")
+            t.autofit = False
+            for colonne, largeur in zip(t.columns, largeurs):
+                colonne.width = Cm(largeur)
+            for s in [None, *du_lot[:MAX_LIGNES_WORD]]:
+                if s is None:
+                    cellules, valeurs = t.rows[0].cells, entetes
+                else:
+                    l = ligne_sujet(s)
+                    avec = " / ".join(x for x in s.lots if x != lot) or lot
+                    cellules = t.add_row().cells
+                    nombre = l["Clashs"] if l["Clashs avant"] in (None, l["Clashs"]) else f"{l['Clashs']} (avant {l['Clashs avant']})"
+                    valeurs = [l["N°"], l["Sujet"], avec, l["Niveau"], l["Repère"], nombre, l["État"], l["Commentaire"]]
+                for cellule, valeur, largeur in zip(cellules, valeurs, largeurs):
+                    cellule.text, cellule.width = "" if valeur is None else str(valeur), Cm(largeur)
+            if len(du_lot) > MAX_LIGNES_WORD:
+                doc.add_paragraph(f"Et {len(du_lot) - MAX_LIGNES_WORD} autre(s) sujet(s), à lire dans le suivi Excel.")
+    ecartes = [s for s in sujets if s.etat == RECLASSE and s.tri_final == IGNORER]
+    for titre, lignes in (
+            ("Résolus, confirmés par Navisworks", [a.ligne for a in bilan.sortis if a.ligne["État"] == RESOLU]),
+            ("Absents du rapport, à confirmer", [a.ligne for a in bilan.sortis if a.ligne["État"] == ABSENT]),
+            ("Regroupés avec un autre sujet", [a.ligne for a in bilan.sortis if a.ligne["État"].startswith(FUSIONNE)]),
+            ("Écartés par les règles depuis la dernière fois", [ligne_sujet(s) for s in ecartes]),
+            ("Non recontrôlés, test absent du rapport", [a.ligne for a in bilan.non_controles])):
+        if lignes:
+            doc.add_heading(titre, 1)
+            for l in lignes[:MAX_LIGNES_WORD]:
+                suite = f", {l['État'].lower()}" if l["État"].startswith(FUSIONNE) else ""
+                doc.add_paragraph(f"{l['N°']} : {l['Sujet']} ({l['Lots']}, {l['Niveau']}){suite}", style="List Bullet")
+            if len(lignes) > MAX_LIGNES_WORD:
+                doc.add_paragraph(f"Et {len(lignes) - MAX_LIGNES_WORD} autre(s), à lire dans le suivi Excel.")
+    doc.save(chemin)
+
+
+# --------------------------------------------------------------------------- programme
+
+def analyser(rapport, regles, precedent=None):
+    """Chaîne complète. Renvoie (sujets, bilan, alertes)."""
+    clashs, tests, alertes = lire_rapport(rapport, regles.get("lots", {}))
+    # Un clash marqué « résolu » dans Navisworks n'est plus à traiter.
+    actifs = [c for c in clashs if c.statut != "resolved"]
+    resolus = {x for c in clashs if c.statut == "resolved" for x in (c.cle, c.guid) if x}
+    trier(actifs, regles)
+    sujets = regrouper(actifs, regles.get("reglages", {}).get("distance_regroupement_m", 0.5))
+    anciens = []
+    if precedent:
+        if Path(precedent).suffix.lower() == ".xml":
+            anciens = anciens_depuis_sujets(analyser(precedent, regles)[0])
+        else:
+            anciens = lire_suivi(precedent)
+    bilan = comparer(sujets, anciens, tests, resolus)
+    return sujets, bilan, traversees_ecartees(actifs, regles) + bilan.alertes + alertes
+
+
+def afficher(sujets, bilan, alertes, maximum=30):
+    print(f"{sum(len(s.clashs) for s in sujets)} clashs -> {len(sujets)} sujets")
+    for tri in TRIS:
+        du_tri = [s for s in sujets if s.tri_final == tri]
+        etats = ", ".join(f"{e} : {n}" for e in ETATS if (n := sum(s.etat == e for s in du_tri)))
+        print(f"\n{tri} : {len(du_tri)}" + (f" ({etats})" if etats else ""))
+        for s in du_tri[:maximum]:
+            avant = s.avant.get("Clashs")
+            evolution = f", avant {avant}" if avant not in (None, len(s.clashs)) else ""
+            print(f"  {s.numero} | {s.titre} | {' / '.join(s.lots)} | {', '.join(s.niveaux)} | "
+                  f"{len(s.clashs)} clash(s){evolution} | {s.penetration_mm or '-'} mm | {s.etat} | {s.raison}")
+        if len(du_tri) > maximum:
+            print(f"  ... et {len(du_tri) - maximum} autres dans l'Excel")
+    print()
+    for titre, n in decompte(bilan):
+        print(f"{titre} : {n}")
+    for a in (bilan.sortis + bilan.non_controles)[:maximum]:
+        print(f"  {a.numero} | {a.ligne.get('Sujet')} | {a.ligne.get('Lots')} | {a.ligne['État']}")
+    if alertes:
+        print("\nÀ vérifier :")
+        for texte in alertes[:maximum]:
+            print(f"  - {texte}")
+        if len(alertes) > maximum:
+            print(f"  ... et {len(alertes) - maximum} autres dans l'onglet Résumé")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="Regroupe, trie et compare les clashs d'un rapport XML Navisworks.")
+    p.add_argument("rapport", type=Path, help="rapport XML du Clash Detective")
+    p.add_argument("--precedent", type=Path, help="suivi-clash.xlsx (conseillé) ou rapport XML de la fois précédente")
+    p.add_argument("--regles", type=Path, default=REGLES_PAR_DEFAUT, help="fichier de règles .toml")
+    p.add_argument("--sortie", type=Path, default=Path("."), help="dossier où écrire les résultats")
+    o = p.parse_args(argv)
+    for fichier in filter(None, (o.rapport, o.precedent, o.regles)):
+        if not fichier.is_file():
+            raise SystemExit(f"Fichier introuvable : {fichier}")
+    excel, cr = o.sortie / "suivi-clash.xlsx", o.sortie / "compte-rendu-clash.docx"
+    if o.precedent and excel.exists() and excel.resolve() == o.precedent.resolve():
+        raise SystemExit("Le résultat écraserait le suivi précédent. Choisis un autre dossier avec --sortie.")
+
+    sujets, bilan, alertes = analyser(o.rapport, charger_regles(o.regles), o.precedent)
+    o.sortie.mkdir(parents=True, exist_ok=True)
+    ecrire_excel(excel, sujets, bilan, alertes, o.rapport.name)
+    ecrire_compte_rendu(cr, sujets, bilan, o.rapport.name)
+    afficher(sujets, bilan, alertes)
+    print(f"\nÉcrit : {excel}\n        {cr}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
