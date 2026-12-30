@@ -13,7 +13,7 @@ namespace SyntheseTrous
     public sealed class DetecterClashs : IExternalCommand
     {
         const string Titre = "Détecter les clashs";
-        const double SousLeNiveau = 0.5, Tolerance = 0.001;
+        const double Tolerance = 0.001;
 
         public Result Execute(ExternalCommandData donnees, ref string message, ElementSet elements)
         {
@@ -48,13 +48,12 @@ namespace SyntheseTrous
             var dialogue = new Microsoft.Win32.SaveFileDialog { Title = "Où enregistrer les clashs ?", Filter = "Rapport de clash (*.xml)|*.xml", FileName = nom + ".xml" };
             if (dialogue.ShowDialog() != true) return Result.Cancelled;
 
-            var (bas, haut) = (choix.Bas.Altitude - SousLeNiveau, choix.Haut.Altitude);
-            var zone = new Zone(bas, haut);
+            var zone = Detection.Etage(choix.Bas.Altitude, choix.Haut.Altitude);
             if (choix.Coupe && coupe != null)
             {
                 var (t, a, b) = (coupe.Transform, coupe.Min, coupe.Max);
                 P Demi(XYZ axe, double longueur) => Lecture.EnMetres(axe) * (longueur / 2);
-                zone = new Zone(bas, haut, Lecture.EnMetres(t.OfPoint((a + b) / 2)), [Demi(t.BasisX, b.X - a.X), Demi(t.BasisY, b.Y - a.Y), Demi(t.BasisZ, b.Z - a.Z)]);
+                zone = new Zone(zone.Bas, zone.Haut, Lecture.EnMetres(t.OfPoint((a + b) / 2)), [Demi(t.BasisX, b.X - a.X), Demi(t.BasisY, b.Y - a.Y), Demi(t.BasisZ, b.Z - a.Z)]);
             }
 
             var chrono = Stopwatch.StartNew();
@@ -95,6 +94,8 @@ namespace SyntheseTrous
                 MainInstruction = $"{total} clashs trouvés en {(int)duree.TotalMinutes} min {duree.Seconds:00} s",
                 MainContent = string.Join("\n", resultat.Tests.GroupBy(t => t.Nom).Select(g => $"{g.Key} : {g.Sum(t => t.Conflits.Count)}"))
                               + $"\n\nÀ donner à Claude, avec le dernier suivi Excel :\n{dialogue.FileName}"
+                              + (resultat.Remplaces == 0 ? "" : $"\n\n{resultat.Remplaces} objets des liens sont remplacés par leur copie, dont {resultat.Deplaces} que tu as déplacés ou modifiés.")
+                              + (resultat.Incertains == 0 ? "" : $"\n{resultat.Incertains} autres ont peut-être été déplacés : leurs clashs restent, avec l'ID de la copie.")
                               + (vides.Count == 0 ? "" : "\n\nATTENTION, aucun objet dans cette zone pour : " + string.Join(", ", vides))
                               + (suspect == null ? "" : $"\n\nÀ VÉRIFIER : « {suspect.Key.Element.Name} » (ID {Lecture.Numero(suspect.Key.Element.Id)}) cause {suspect.Count()} clashs à lui seul."),
                 ExpandedContent = $"Objets comparés : {string.Join(", ", resultat.Tests.SelectMany(t => new[] { (t.LotA, t.A), (t.LotB, t.B) }).Distinct().Select(x => $"{x.Item1} {x.Item2.Objets.Count}"))}"

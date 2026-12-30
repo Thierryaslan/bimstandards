@@ -80,7 +80,26 @@ namespace SyntheseTrous
         public static int Choisir(List<(string Nom, List<Maquette> Parties)> modes, List<string[]> souvenirs) =>
             souvenirs.Select(s => modes.FindIndex(m => m.Parties.Any(p => Memoire.MemeMaquette(s[3], p.Nom)))).Where(i => i >= 0).FirstOrDefault();
 
-        /// <summary>Lots cochés à la fois dans la maquette ouverte et dans un lien : chaque réseau copié toucherait son original.</summary>
+        /// <summary>Ce qu'il faut savoir avant de lancer. « desLiens » : la maquette a des liens qu'on pourrait cocher. « vides » : les lignes sans objet à ce niveau.</summary>
+        public static (string Texte, bool Alerte) Conseil(List<(Maquette Maquette, string Lot)> reseaux, List<(Maquette Maquette, string Lot)> enFace, bool desLiens, List<Maquette> vides)
+        {
+            var toutes = reseaux.Concat(enFace).ToList();
+            if (toutes.Select(c => c.Maquette).Distinct().Where(vides.Contains).Select(m => $"« {m.Libelle} »").ToList() is { Count: > 0 } inutiles)
+                return ($"ATTENTION : aucun objet à ce niveau dans {string.Join(", ", inutiles)}. Cette ligne ne contrôle rien : coches-en une autre.", true);
+            if (desLiens && toutes.All(c => c.Maquette.Ouverte))
+                return ("ATTENTION : tes copies ne sont comparées qu'entre elles. Coche aussi les liens dans « Comparer avec », sinon les réseaux que tu n'as pas copiés ne sont pas contrôlés.", true);
+            // « SYN_ELE » pour les copies et « ELE » pour le lien : chaque copie toucherait son original.
+            var seules = toutes.Where(c => c.Maquette.Ouverte && c.Lot != "" && !toutes.Any(l => !l.Maquette.Ouverte && l.Lot.Equals(c.Lot, StringComparison.OrdinalIgnoreCase))).Select(c => c.Lot).Distinct().ToList();
+            if (desLiens && seules.Count > 0)
+                return ($"ATTENTION : aucun lien coché n'a le lot {string.Join(", ", seules)}. Coche aussi le lien de ce lot, et écris le même nom de lot sur les deux lignes.", true);
+            var doubles = EnDouble(toutes);
+            if (doubles.Count == 0) return ("", false);
+            var copies = toutes.Where(c => c.Maquette.Ouverte).Select(c => c.Maquette).ToList();
+            return copies.All(m => reseaux.Any(c => c.Maquette == m) && enFace.Any(c => c.Maquette == m)) ? ($"{string.Join(", ", doubles)} : tes copies remplacent leur original du lien.", false)
+                : ("ATTENTION : coche les lignes « Maquette ouverte » dans les deux colonnes. Sinon, un réseau que tu as déplacé compte encore à son ancienne place.", true);
+        }
+
+        /// <summary>Lots cochés à la fois dans la maquette ouverte et dans un lien.</summary>
         public static List<string> EnDouble(IEnumerable<(Maquette Maquette, string Lot)> choisies)
         {
             var parLot = choisies.Where(c => c.Lot != "").ToLookup(c => c.Maquette.Ouverte, c => c.Lot);

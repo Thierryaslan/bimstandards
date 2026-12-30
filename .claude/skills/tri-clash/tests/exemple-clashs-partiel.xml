@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="utf-8"?>
+<exchange units="m" filename="PRJ_SYN.rvt" source="plugin-revit" version="1">
+  <zone bas="-0.5000" haut="3.2500" />
+  <copies remplaces="2" deplaces="1" incertains="3" />
+  <batchtest>
+    <clashtests>
+      <clashtest name="CVC vs PLB" test_type="hard" tolerance="0.0010">
+        <left elements="2" ouverte="oui">
+          <clashselection>
+            <locator>maquettes/CVC</locator>
+          </clashselection>
+        </left>
+        <right elements="1" ouverte="oui">
+          <clashselection>
+            <locator>maquettes/PLB</locator>
+          </clashselection>
+        </right>
+        <clashresults />
+      </clashtest>
+      <clashtest name="CVC vs PLB" test_type="hard" tolerance="0.0010">
+        <left elements="2" ouverte="oui">
+          <clashselection>
+            <locator>maquettes/CVC</locator>
+          </clashselection>
+        </left>
+        <right elements="5">
+          <clashselection>
+            <locator>maquettes/PLB</locator>
+          </clashselection>
+        </right>
+        <clashresults>
+          <clashresult name="Conflit1" status="new" distance="-0.1000">
+            <clashpoint>
+              <pos3f x="2.0000" y="6.0000" z="2.5000" />
+            </clashpoint>
+            <gridlocation> : RDC</gridlocation>
+            <clashobjects>
+              <clashobject taille_m="4.00 x 0.30 x 0.30">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>3002</value>
+                </objectattribute>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>Gaine</node>
+                  <node>Gaine rectangulaire</node>
+                  <node>Acier galva</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="0.10 x 2.00 x 0.10">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>2002</value>
+                </objectattribute>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_PLB_R25.rvt : 5 : a</node>
+                  <node>Canalisation</node>
+                  <node>Canalisation</node>
+                  <node>PVC</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+        </clashresults>
+      </clashtest>
+      <clashtest name="CVC vs PLB" test_type="hard" tolerance="0.0010">
+        <left elements="3">
+          <clashselection>
+            <locator>maquettes/CVC</locator>
+          </clashselection>
+        </left>
+        <right elements="1" ouverte="oui">
+          <clashselection>
+            <locator>maquettes/PLB</locator>
+          </clashselection>
+        </right>
+        <clashresults />
+      </clashtest>
+      <clashtest name="CVC vs PLB" test_type="hard" tolerance="0.0010">
+        <left elements="3">
+          <clashselection>
+            <locator>maquettes/CVC</locator>
+          </clashselection>
+        </left>
+        <right elements="5">
+          <clashselection>
+            <locator>maquettes/PLB</locator>
+          </clashselection>
+        </right>
+        <clashresults>
+          <clashresult name="Conflit2" status="new" distance="-0.1000">
+            <clashpoint>
+              <pos3f x="2.0000" y="10.0000" z="2.5000" />
+            </clashpoint>
+            <gridlocation> : RDC</gridlocation>
+            <clashobjects>
+              <clashobject taille_m="4.00 x 0.30 x 0.30">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>1003</value>
+                </objectattribute>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_CVC_R25.rvt : 4 : a</node>
+                  <node>Gaine</node>
+                  <node>Gaine rectangulaire</node>
+                  <node>Acier galva</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="0.10 x 2.00 x 0.10" copie="3014">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>2003</value>
+                </objectattribute>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_PLB_R25.rvt : 5 : a</node>
+                  <node>Canalisation</node>
+                  <node>Canalisation</node>
+                  <node>PVC</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+          <clashresult name="Conflit3" status="new" distance="-0.1000">
+            <clashpoint>
+              <pos3f x="3.0000" y="10.0000" z="2.5000" />
+            </clashpoint>
+            <gridlocation> : RDC</gridlocation>
+            <clashobjects>
+              <clashobject taille_m="4.00 x 0.30 x 0.30">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>1003</value>
+                </objectattribute>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_CVC_R25.rvt : 4 : a</node>
+                  <node>Gaine</node>
+                  <node>Gaine rectangulaire</node>
+                  <node>Acier galva</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="0.10 x 2.00 x 0.10" copie="3014">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>2004</value>
+                </objectattribute>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_PLB_R25.rvt : 5 : a</node>
+                  <node>Canalisation</node>
+                  <node>Canalisation</node>
+                  <node>PVC</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+          <clashresult name="Conflit4" status="new" distance="-0.1000">
+            <clashpoint>
+              <pos3f x="3.3000" y="10.0000" z="2.5000" />
+            </clashpoint>
+            <gridlocation> : RDC</gridlocation>
+            <clashobjects>
+              <clashobject taille_m="4.00 x 0.30 x 0.30">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>1003</value>
+                </objectattribute>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_CVC_R25.rvt : 4 : a</node>
+                  <node>Gaine</node>
+                  <node>Gaine rectangulaire</node>
+                  <node>Acier galva</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="0.10 x 2.00 x 0.10" copie="3014">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>2005</value>
+                </objectattribute>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_PLB_R25.rvt : 5 : a</node>
+                  <node>Canalisation</node>
+                  <node>Canalisation</node>
+                  <node>PVC</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+        </clashresults>
+      </clashtest>
+    </clashtests>
+  </batchtest>
+</exchange>

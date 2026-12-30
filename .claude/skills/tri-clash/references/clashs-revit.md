@@ -15,7 +15,7 @@ plugin lit les planchers du bas et du haut du niveau, qu'une maquette Navisworks
 ## Lancer
 
 1. Ouvre la **maquette de synthèse**. Recharge les liens (Gérer > Gérer les liens). Si les réseaux y sont copiés au lieu d'être en lien,
-   la fenêtre permet de séparer leurs lots : vois `afficher-revit.md`.
+   la fenêtre permet de séparer leurs lots : vois `afficher-revit.md`, aussi quand seuls quelques réseaux sont copiés.
 2. Clique sur **Détecter les clashs**. Coche les réseaux à contrôler, puis les maquettes avec lesquelles les comparer. Écris le nom
    court de chaque lot. Les choix sont retenus, même quand une maquette change d'indice.
 3. Choisis le niveau bas et le niveau haut. Pour aller plus vite, ouvre avant une vue 3D avec une zone de coupe, et coche la case.

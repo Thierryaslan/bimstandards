@@ -114,6 +114,7 @@ class Element:
     famille: str = "autre"
     categorie: str = ""             # catégorie Revit, sans accents
     taille: tuple | None = None     # boîte de l'objet en mètres, seulement avec le plugin Revit
+    copie: str = ""                 # ID d'un réseau de la maquette ouverte dont celui-ci, en lien, est peut-être l'original
 
     @property
     def cle(self):
@@ -158,6 +159,9 @@ class Origine:
     haut: float = math.inf
     contour: list = field(default_factory=list)  # vu de dessus ; vide si la zone n'est limitée qu'en hauteur
     trous: list = field(default_factory=list)    # listes au format de lire_trous
+    maquette: str = ""                            # celle qui était ouverte
+    muets: set = field(default_factory=set)       # tests dont un côté n'avait aucun objet : 0 clash n'y prouve rien
+    copies_seules: set = field(default_factory=set)  # lots contrôlés seulement par leurs réseaux copiés, sans leur lien
 
     def contient(self, p):
         return self.bas <= p[2] <= self.haut and (not self.contour or distance_contour([p[0], p[1], 0.0], self.contour) <= 0)
@@ -352,6 +356,7 @@ def lire_element(noeud, regles, candidats=(), lot_choisi=False):
     e.famille = next((f for f, mots in regles.get("types", {}).items() if any(contient_mot(nom, m) for m in mots)), e.famille)
     taille = [_nombre(v) for v in noeud.get("taille_m", "").split(" x ")]
     e.taille = tuple(taille) if len(taille) == 3 and None not in taille else None
+    e.copie = noeud.get("copie", "")
     # Des réseaux copiés dans la maquette de synthèse sont tous dans le même fichier : son nom ne dit pas leur lot.
     e.lot = candidats[0] if lot_choisi and len(candidats) == 1 else attribuer_lot(e, [nom, *utiles], regles, list(candidats))
     # Sans catégorie, un élément d'un lot technique reste au moins un réseau.
@@ -483,6 +488,19 @@ def lire_rapport(chemin, regles):
                 ids = {e.id for c in clashs for e in (c.a, c.b) if e.nom == nom}
                 alertes.append(f"« {nom} » cause {n} clashs sur {len(clashs)}, pour {len(ids)} appareil(s) : sa famille contient sans doute un "
                                f"volume qui n'est pas de la matière, comme la lumière d'un luminaire. Regarde l'ID {min(ids)} avant de t'y fier.")
+        origine.maquette = sans_indice(racine.get("filename", ""))
+        cotes = [(t.get("name", ""), [t.find(c) for c in ("left", "right") if t.find(c) is not None]) for t in tests]
+        origine.muets = {nom for nom, _ in cotes} - {nom for nom, cs in cotes if all(c.get("elements") != "0" for c in cs)}
+        par_lot = defaultdict(set)
+        for t in tests:
+            for c in ("left", "right"):
+                for lot in lots_du_cote(t, c, regles.get("lots", {})) if t.find(c) is not None else ():
+                    par_lot[lot].add(t.find(c).get("ouverte"))
+        origine.copies_seules = {lot for lot, ouvertes in par_lot.items() if ouvertes == {"oui"}}
+        copies = racine.find("copies")
+        if copies is not None and copies.get("remplaces") != "0":
+            alertes.append(f"{copies.get('remplaces')} objet(s) des liens ne sont plus comptés, car leur copie dans la maquette ouverte les remplace "
+                           f"(dont {copies.get('deplaces')} déplacés ou modifiés).")
         demolis = racine.find("demolis")
         if demolis is not None:
             alertes.append(f"{demolis.get('nombre')} objet(s) marqués démolis dans Revit, non contrôlés.")
@@ -495,6 +513,11 @@ def lire_rapport(chemin, regles):
         alertes.append(f"{sum(autres.values())} élément(s) de nature non reconnue, dont : "
                        + ", ".join(n or "(sans nom)" for n, _ in autres.most_common(5)))
     return clashs, {t.get("name", "") for t in tests}, alertes, origine
+
+
+def sans_indice(fichier):
+    """« PRJ_SYN_02_0001.rvt » et « PRJ_SYN_02_0002.rvt » : la même maquette."""
+    return re.sub(r"\d+", "", simplifier(fichier)).removesuffix(".rvt")
 
 
 def lire_origine(racine, echelle):
@@ -608,6 +631,9 @@ def correspond(regle, c, isolant_seul=False):
     return "test" not in regle or simplifier(regle["test"]) in simplifier(c.test)
 
 
+ANCIENNE_PLACE = "Peut-être l'ancienne place d'un réseau que tu as copié et déplacé"
+
+
 def trier(clashs, regles):
     contacts = defaultdict(list)
     frequence = Counter(e.cle for c in clashs for e in (c.a, c.b))
@@ -637,6 +663,9 @@ def trier(clashs, regles):
         c.tri, c.raison = (regle["tri"], regle["nom"]) if regle else (ARBITRER, "Aucune règle ne correspond")
         if c.tri == RESERVATION and c.hote and c.hote.tri == ARBITRER:  # sa gaine touche la paroi sans la traverser
             c.tri, c.raison = c.hote.tri, c.hote.raison
+        copie = c.a.copie or c.b.copie
+        if copie and c.tri != IGNORER:
+            c.tri, c.raison = ARBITRER, f"{ANCIENNE_PLACE} (copie ID {copie})"
         x, y = orienter(c)
         if c.point and x.famille != "calorifuge":
             contacts[x.lot, y.cle].append(c)
@@ -937,6 +966,7 @@ class Ancien:
     ligne: dict
     traces: set = field(default_factory=set)  # (test, clé, guid, point) de chacun de ses clashs
     sorti: bool = False
+    liens: set = field(default_factory=set)   # (lot, maquette) de ses réseaux
 
     @property
     def tests(self):
@@ -957,7 +987,8 @@ class Bilan:
 
 
 def anciens_depuis_sujets(sujets):
-    return [Ancien(s.numero, ligne_sujet(s), {(c.test, c.cle, c.guid, c.point) for c in s.clashs}) for s in sujets]
+    return [Ancien(s.numero, ligne_sujet(s), {(c.test, c.cle, c.guid, c.point) for c in s.clashs},
+                   liens={(e.lot, e.fichier) for c in s.clashs for e in (c.a, c.b)}) for s in sujets]
 
 
 def lire_suivi(chemin):
@@ -981,6 +1012,7 @@ def lire_suivi(chemin):
             point = tuple(l.get(k) for k in ("X (m)", "Y (m)", "Z (m)"))
             anciens[l["N°"]].traces.add((l.get("Test") or "", l.get("Clé") or "", l.get("GUID") or "",
                                          None if None in point else point))
+            anciens[l["N°"]].liens |= {(l.get(f"Lot {i}"), l.get(f"Fichier {i}")) for i in (1, 2) if l.get(f"Fichier {i}")}
     return list(anciens.values())
 
 
@@ -1041,6 +1073,14 @@ def comparer(sujets, anciens, tests, resolus=frozenset(), origine=Origine()):
                           if ecart_m(p) <= PORTEE_RECOPIE_M and set(str(p[0].ligne.get("Lots")).split(" / ")) == lots]
         # Un sujet encore actif l'emporte sur un sujet sorti qui aurait porté le même clash.
         return min(pistes, key=lambda p: (p[0].sorti, ecart_m(p)))[0] if pistes else None
+
+    controles = {sans_ordre(x) for x in tests} - {sans_ordre(x) for x in origine.muets}
+
+    def controle(a):
+        """Le rapport aurait montré ce sujet s'il existait encore. Un réseau en lien n'est pas contrôlé par les seules copies de son lot."""
+        return (bool(a.traces) and {sans_ordre(x) for x in a.tests} <= controles
+                and (not origine.revit or all(p and origine.contient(p) for *_, p in a.traces)
+                     and not any(lot in origine.copies_seules and sans_indice(f) != origine.maquette for lot, f in a.liens)))
 
     index = {a.numero: a for a in anciens}
     repris, destination, liens = set(), {}, []
@@ -1111,8 +1151,8 @@ def comparer(sujets, anciens, tests, resolus=frozenset(), origine=Origine()):
             bilan.sortis.append(a)
             bilan.alertes.append(f"{a.numero} ({a.ligne.get('Sujet')}, {a.ligne.get('Tri proposé')}) est maintenant "
                                  f"compté dans {s.numero} ({s.tri_final}).")
-        elif not a.traces or not {sans_ordre(x) for x in a.tests} <= {sans_ordre(x) for x in tests} or not all(p and origine.contient(p) for *_, p in a.traces if origine.revit):
-            # Un test absent du nouveau rapport, ou une autre zone, ne prouve pas que ces clashs sont réglés.
+        elif not controle(a):
+            # Un test absent du nouveau rapport, un côté vide ou une autre zone ne prouve pas que ces clashs sont réglés.
             a.ligne = {**a.ligne, "État": NON_CONTROLE}
             bilan.non_controles.append(a)
         else:
@@ -1305,11 +1345,16 @@ def ecrire_excel(chemin, sujets, bilan, alertes, source):
         largeurs += [10, 14, 10, 10, 10]
     tableau("Détail", colonnes + ["Clé", "GUID"], detail, largeurs + [40, 38])
     # Onglet masqué : de quoi reconnaître un sujet sorti ou non recontrôlé s'il revient.
-    memoire = [{"N°": a.numero, "Test": test, "Clé": cle, "GUID": guid, **dict(zip(("X (m)", "Y (m)", "Z (m)"), point or ()))}
+    # Un même sujet peut mêler des réseaux en lien et des copies : chaque ligne porte tous ses fichiers, deux par deux.
+    def fichiers(a, i):
+        liste = sorted(a.liens, key=str)
+        return {f"{nom} {k + 1}": v for k, paire in enumerate(liste[2 * i:2 * i + 2]) for nom, v in zip(("Lot", "Fichier"), paire)}
+
+    memoire = [{"N°": a.numero, "Test": test, "Clé": cle, "GUID": guid, **dict(zip(("X (m)", "Y (m)", "Z (m)"), point or ())), **fichiers(a, i)}
                for a in bilan.sortis + bilan.historique + bilan.non_controles
-               for test, cle, guid, point in sorted(a.traces, key=str)]
-    tableau("Mémoire", ["N°", "Test", "Clé", "GUID", "X (m)", "Y (m)", "Z (m)"], memoire,
-            [8, 24, 40, 38, 10, 10, 10]).sheet_state = "hidden"
+               for i, (test, cle, guid, point) in enumerate(sorted(a.traces, key=str))]
+    tableau("Mémoire", ["N°", "Test", "Clé", "GUID", "X (m)", "Y (m)", "Z (m)", "Lot 1", "Fichier 1", "Lot 2", "Fichier 2"], memoire,
+            [8, 24, 40, 38, 10, 10, 10, 12, 26, 12, 26]).sheet_state = "hidden"
     classeur.save(chemin)
 
 
@@ -1416,6 +1461,9 @@ def analyser(rapport, regles, precedent=None, trous=()):
     if not listes and any(a.ligne.get("Trou dans Revit") for a in anciens):
         alertes.append("Le suivi précédent comparait les clashs aux trous de Revit, pas celui-ci : redonne la liste des trous.")
     bilan = comparer(sujets, anciens, tests, resolus, origine)
+    doutes = [s.numero for s in sujets if any(c.raison.startswith(ANCIENNE_PLACE) for c in s.clashs)]
+    if doutes:
+        alertes.append(f"{len(doutes)} sujet(s) viennent peut-être d'un réseau déjà déplacé dans tes copies, à contrôler dans Revit : {', '.join(doutes)}.")
     return sujets, bilan, traversees_ecartees(actifs, regles) + bilan.alertes + alertes
 
 

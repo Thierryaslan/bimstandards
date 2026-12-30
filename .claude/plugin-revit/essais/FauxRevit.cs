@@ -22,12 +22,19 @@ namespace Autodesk.Revit.DB
         OST_FabricationHangers, OST_SpecialityEquipment, OST_Stairs, OST_StairsRailing, OST_Ramps, OST_Doors, OST_Windows, OST_CurtainWallPanels, OST_CurtainWallMullions,
         OST_Casework, OST_Furniture, OST_StructConnections, OST_LightingFixtureSource, INVALID
     }
-    public enum BuiltInParameter { RBS_DUCT_SYSTEM_TYPE_PARAM, RBS_PIPING_SYSTEM_TYPE_PARAM }
+    public enum BuiltInParameter
+    {
+        RBS_DUCT_SYSTEM_TYPE_PARAM, RBS_PIPING_SYSTEM_TYPE_PARAM, RBS_CURVE_DIAMETER_PARAM, RBS_CURVE_WIDTH_PARAM, RBS_CURVE_HEIGHT_PARAM, RBS_PIPE_DIAMETER_PARAM,
+        RBS_CABLETRAY_WIDTH_PARAM, RBS_CABLETRAY_HEIGHT_PARAM, RBS_CONDUIT_DIAMETER_PARAM
+    }
+    public class Location { }
+    public class LocationCurve(Curve c) : Location { public Curve Curve = c; }
+    public class LocationPoint(XYZ p) : Location { public XYZ Point = p; }
     public enum ViewDetailLevel { Fine }
     public class Options { public ViewDetailLevel DetailLevel; }
     public class Category { public string Name = ""; public ElementId Id = new(0); public Category? Parent; }
     public class GraphicsStyle : Element { public Category? GraphicsStyleCategory; }
-    public class Curve(params XYZ[] points) { public IList<XYZ> Tessellate() => points; public XYZ GetEndPoint(int i) => points[i]; }
+    public class Curve(params XYZ[] points) { public IList<XYZ> Tessellate() => points; public XYZ GetEndPoint(int i) => points[i]; public bool IsBound = true; }
     public class Line(XYZ a, XYZ b) : Curve(a, b) { }
     public class CurveLoop(IEnumerable<Curve> c) : List<Curve>(c) { }
     public class Face : GeometryObject { public double Area; public Mesh? Maille; public Mesh? Triangulate(double detail) => Maille; }
@@ -70,6 +77,7 @@ namespace Autodesk.Revit.DB
             return points.Count == 0 ? null : new() { Min = new(points.Min(p => p.X), points.Min(p => p.Y), points.Min(p => p.Z)), Max = new(points.Max(p => p.X), points.Max(p => p.Y), points.Max(p => p.Z)) };
         }
         public string Name = "";
+        public Location? Location;
         public Category? Category;
         public BuiltInCategory Type;
         public Func<GeometryElement?> Forme = () => null;
@@ -110,6 +118,7 @@ namespace Autodesk.Revit.DB
         public int AsInteger() => (int)valeur!;
         public ElementId? AsElementId() => valeur as ElementId;
         public string AsString() => (string)valeur!;
+        public double AsDouble() => (double)valeur!;
     }
     public class Transform { public XYZ BasisX = new(1, 0, 0), BasisY = new(0, 1, 0), BasisZ = new(0, 0, 1), Origin = new(0, 0, 0); public XYZ OfPoint(XYZ p) => Origin + BasisX * p.X + BasisY * p.Y + BasisZ * p.Z; }
     public class FamilySymbol { public string FamilyName = ""; }

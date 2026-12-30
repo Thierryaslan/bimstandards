@@ -4,12 +4,12 @@
   <batchtest>
     <clashtests>
       <clashtest name="CVC vs PLB" test_type="hard" tolerance="0.0010">
-        <left elements="2">
+        <left elements="2" ouverte="oui">
           <clashselection>
             <locator>maquettes/CVC</locator>
           </clashselection>
         </left>
-        <right elements="4">
+        <right elements="4" ouverte="oui">
           <clashselection>
             <locator>maquettes/PLB</locator>
           </clashselection>
@@ -96,12 +96,12 @@
         </clashresults>
       </clashtest>
       <clashtest name="CVC vs ELE" test_type="hard" tolerance="0.0010">
-        <left elements="2">
+        <left elements="2" ouverte="oui">
           <clashselection>
             <locator>maquettes/CVC</locator>
           </clashselection>
         </left>
-        <right elements="2">
+        <right elements="2" ouverte="oui">
           <clashselection>
             <locator>maquettes/ELE</locator>
           </clashselection>
@@ -148,7 +148,7 @@
         </clashresults>
       </clashtest>
       <clashtest name="CVC vs STR" test_type="hard" tolerance="0.0010">
-        <left elements="2">
+        <left elements="2" ouverte="oui">
           <clashselection>
             <locator>maquettes/CVC</locator>
           </clashselection>
@@ -204,12 +204,12 @@
         </clashresults>
       </clashtest>
       <clashtest name="CVC vs PLB" test_type="hard" tolerance="0.0010">
-        <left elements="1">
+        <left elements="1" ouverte="oui">
           <clashselection>
             <locator>maquettes/CVC</locator>
           </clashselection>
         </left>
-        <right elements="4">
+        <right elements="4" ouverte="oui">
           <clashselection>
             <locator>maquettes/PLB</locator>
           </clashselection>
@@ -217,12 +217,12 @@
         <clashresults />
       </clashtest>
       <clashtest name="CVC vs ELE" test_type="hard" tolerance="0.0010">
-        <left elements="1">
+        <left elements="1" ouverte="oui">
           <clashselection>
             <locator>maquettes/CVC</locator>
           </clashselection>
         </left>
-        <right elements="2">
+        <right elements="2" ouverte="oui">
           <clashselection>
             <locator>maquettes/ELE</locator>
           </clashselection>
@@ -230,7 +230,7 @@
         <clashresults />
       </clashtest>
       <clashtest name="CVC vs STR" test_type="hard" tolerance="0.0010">
-        <left elements="1">
+        <left elements="1" ouverte="oui">
           <clashselection>
             <locator>maquettes/CVC</locator>
           </clashselection>
@@ -243,12 +243,12 @@
         <clashresults />
       </clashtest>
       <clashtest name="PLB vs ELE" test_type="hard" tolerance="0.0010">
-        <left elements="4">
+        <left elements="4" ouverte="oui">
           <clashselection>
             <locator>maquettes/PLB</locator>
           </clashselection>
         </left>
-        <right elements="2">
+        <right elements="2" ouverte="oui">
           <clashselection>
             <locator>maquettes/ELE</locator>
           </clashselection>
@@ -256,7 +256,7 @@
         <clashresults />
       </clashtest>
       <clashtest name="PLB vs STR" test_type="hard" tolerance="0.0010">
-        <left elements="4">
+        <left elements="4" ouverte="oui">
           <clashselection>
             <locator>maquettes/PLB</locator>
           </clashselection>
@@ -269,7 +269,7 @@
         <clashresults />
       </clashtest>
       <clashtest name="ELE vs STR" test_type="hard" tolerance="0.0010">
-        <left elements="2">
+        <left elements="2" ouverte="oui">
           <clashselection>
             <locator>maquettes/ELE</locator>
           </clashselection>

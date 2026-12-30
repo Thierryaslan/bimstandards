@@ -151,7 +151,7 @@ namespace SyntheseTrous
                 ui.GetOpenUIViews().FirstOrDefault(v => v.ViewId == vue.Id)?.ZoomToFit();
                 var reseaux = place.Reseaux(l.Endroit);
                 ui.Selection.SetElementIds(reseaux.Select(e => e.Id).ToList());
-                etat.Text = reseaux.Count == 0 ? "Aucun réseau de cette maquette à cet endroit : il est dans un lien, ou déjà déplacé ou supprimé."
+                etat.Text = reseaux.Count == 0 ? "Aucun réseau de cette maquette à cet endroit. Pour le corriger, copie-le depuis le lien, au même emplacement. Ou bien il est déjà déplacé."
                     : $"Sélectionné : {string.Join(", ", reseaux.Select(e => $"{e.Category?.Name} {Lecture.Numero(e.Id)}"))}.";
             }
             catch (Exception e) // une erreur ici ne doit jamais remonter dans Revit

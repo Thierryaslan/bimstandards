@@ -11,7 +11,8 @@ positions sont essayés sur une fausse maquette. Au premier usage, fais faire l'
 
 Revit ne laisse pas modifier un objet en lien. Il faut donc que les réseaux soient dans la maquette ouverte :
 
-- **copiés dans la maquette de synthèse** : tous les lots au même endroit. À recopier à chaque nouvel indice ;
+- **copiés dans la maquette de synthèse**, tous, ou seulement ceux à corriger, au fur et à mesure. Dans ce cas les lots restent aussi en
+  lien, et chaque copie remplace son original (ci-dessous) ;
 - ou la maquette d'un lot, avec les autres en lien.
 
 La structure et l'architecture peuvent rester en lien dans les deux cas. Rappelle à la personne que ses corrections dans une copie
@@ -21,17 +22,44 @@ n'arrivent pas toutes seules chez les lots : ils doivent les reprendre dans leur
 
 1. **Détecte dans la maquette où les réseaux sont copiés.** « Séparer les lots copiés dans la maquette ouverte » la découpe en lignes :
    *par nature d'objet* (gaines, tuyaux de chauffage, autres tuyaux, incendie, électricité) ou *par sous-projet*, si les réseaux y
-   sont répartis. Corrige le lot de chaque ligne et coche-la dans les deux colonnes pour comparer les lots entre eux. Coche aussi la
-   structure en lien. **Ne coche pas** le lien d'un lot déjà copié : chaque réseau toucherait son original, et la fenêtre le signale.
+   sont répartis. Puis coche **les mêmes cases à chaque fois** :
+   - les lignes « Maquette ouverte », dans **les deux colonnes**, sauf celles qui n'ont « aucun objet à ce niveau » ;
+   - les liens des réseaux, comme pour une détection sans copie : par exemple le CVC dans « Réseau », les autres lots et la structure
+     dans « Comparer avec » ;
+   - **le même nom de lot pour la copie et pour son lien** : `ELE` et `ELE`, pas `SYN_ELE`.
+
+   Si tous les réseaux sont copiés, les liens de ces lots ne servent plus : décoche-les.
 2. **Fais trier le rapport** par Claude, avec le dernier suivi. Remplis « Tri validé » dans l'Excel et enregistre.
 3. **Clique sur Afficher les clashs**, dans la même maquette, et choisis le suivi. Il peut rester ouvert dans Excel.
 4. Rouge : à arbitrer. Bleu : réservation. Rien pour « À ignorer ». « Tri validé » l'emporte sur « Tri proposé ».
 5. Clique sur une ligne, ou sur **Suivant** : la vue « Synthèse - Clashs » se coupe autour du clash et les réseaux sont sélectionnés.
+   Si la fenêtre dit qu'il n'y a aucun réseau de cette maquette à cet endroit, copie-le depuis le lien, au même emplacement.
    Les deux réseaux d'un clash le sont : reclique sur celui à bouger avant de le déplacer.
 6. **Relance la détection** quand tu as fini. Un clash corrigé n'est plus dans le nouveau suivi.
 7. **Retirer les repères** avant de diffuser la maquette : repères, matériaux et vue 3D disparaissent.
 
 Relancer « Afficher les clashs » remplace les repères. Ils ne comptent jamais comme des clashs.
+
+## Quand une partie seulement est copiée
+
+Un réseau déplacé dans la maquette ouverte est encore à son ancienne place dans le lien. Le plugin relie donc chaque copie à son original,
+d'après le type, la taille, la longueur, le système et la position des extrémités, et ne compte plus l'original. Revit n'en garde aucune trace :
+
+| Cas | Ce que fait le plugin |
+|---|---|
+| Copie sur place, déplacée d'un bloc, rallongée ou coupée en deux | L'original n'est plus compté |
+| Plusieurs réseaux identiques à côté, un seul copié | Les originaux restent, avec « Peut-être l'ancienne place d'un réseau que tu as copié et déplacé (copie ID …) ». À arbitrer |
+| Copie déplacée de plus de 2 m, ou changée de taille et déplacée | L'original reste compté, sans avertissement : son clash ressort |
+| Copie supprimée | L'original reste compté |
+
+À la fin, la fenêtre donne le nombre d'objets remplacés, et le tri le redit dans les points à vérifier. **Si ce nombre est très loin de ce
+que la personne a copié, ne te fie pas au résultat** : demande-lui de vérifier les noms de lots et les cases.
+
+Un rapport qui ne contient que les copies d'un lot, ou dont un côté est vide, ne fait rien sortir du suivi : les sujets vont dans
+« Non recontrôlés ». Garde alors le suivi d'avant et refais la détection.
+
+La reconnaissance est essayée sur une fausse maquette, avec 110 000 réseaux tirés au hasard : aucun réseau non copié n'a été écarté pour des
+déplacements de moins de 60 cm. Pas encore dans un vrai Revit.
 
 ## Essayer la première fois
 
@@ -55,6 +83,7 @@ capture de la fenêtre, détails ouverts.
 - Deux réseaux d'un même lot ne sont pas comparés entre eux. Deux réseaux raccordés l'un à l'autre non plus.
 - *Par nature d'objet*, un tuyau sans système Revit part avec la plomberie, et un ballon ou une pompe avec le CVC. Si c'est faux pour
   ce projet, range les réseaux dans un sous-projet par lot et choisis *par sous-projet*.
+- Une copie n'est jamais comparée avec le lien de son propre lot.
 - Après une nouvelle copie, Revit change les ID. Le suivi reconnaît alors un clash à son endroit, à 30 cm près, et à ses lots. Un réseau
   déplacé davantage donne un nouveau numéro.
 - Chaque clic sur une ligne compte pour un Ctrl+Z.

@@ -44,6 +44,7 @@ namespace SyntheseTrous
             {
                 x.WriteStartElement(nom);
                 x.WriteAttributeString("elements", m.Objets.Count.ToString(CultureInfo.InvariantCulture));
+                if (m.Ouverte) x.WriteAttributeString("ouverte", "oui"); // des réseaux copiés : ils ne disent rien de ceux restés en lien
                 x.WriteStartElement("clashselection");
                 Balise("locator", "maquettes/" + lot);
                 x.WriteEndElement();
@@ -57,6 +58,7 @@ namespace SyntheseTrous
                 x.WriteStartElement("clashobject");
                 if (o.Forme is { } forme) x.WriteAttributeString("taille_m", string.Join(" x ", new[] { forme.Max.X - forme.Min.X, forme.Max.Y - forme.Min.Y, forme.Max.Z - forme.Min.Z }.Select(v => N(v, "0.00"))));
                 if (o.SousCategories.Count > 0) x.WriteAttributeString("sous_categories", Propre(string.Join(" ; ", o.SousCategories)));
+                if (o.Copie != null) x.WriteAttributeString("copie", Lecture.Numero(o.Copie.Element.Id).ToString(CultureInfo.InvariantCulture)); // peut-être l'ancien emplacement d'un réseau déplacé
                 x.WriteStartElement("objectattribute");
                 Balise("name", "ID d'élément");
                 Balise("value", Lecture.Numero(e.Id).ToString(CultureInfo.InvariantCulture));
@@ -88,6 +90,9 @@ namespace SyntheseTrous
 
             if (resultat.Lumieres > 0) Balise("lumieres", null, ("nombre", resultat.Lumieres.ToString(CultureInfo.InvariantCulture)));
             if (resultat.Demolis > 0) Balise("demolis", null, ("nombre", resultat.Demolis.ToString(CultureInfo.InvariantCulture)));
+            if (resultat.Remplaces + resultat.Incertains > 0)
+                Balise("copies", null, ("remplaces", resultat.Remplaces.ToString(CultureInfo.InvariantCulture)), ("deplaces", resultat.Deplaces.ToString(CultureInfo.InvariantCulture)),
+                       ("incertains", resultat.Incertains.ToString(CultureInfo.InvariantCulture)));
             x.WriteStartElement("batchtest");
             x.WriteStartElement("clashtests");
             var rangs = new Dictionary<string, int>(); // deux maquettes d'un même lot : deux tests du même nom, des numéros qui se suivent

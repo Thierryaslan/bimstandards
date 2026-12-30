@@ -380,6 +380,105 @@ var pasExcel = Path.GetTempFileName();
 Verifier("un fichier qui n'est pas un classeur est refusé", Refus(pasExcel), "Ce fichier n'est pas un classeur Excel (.xlsx) lisible.");
 
 // --- Retrouver les clashs dans la maquette ouverte
+// --- Seuls les réseaux à corriger sont copiés : chaque copie remplace son original, resté dans le lien
+{
+    Document Lot(string titre, params Element[] objets) => new() { Title = titre, Elements = [new Level { Id = new(1), Name = "RDC", ProjectElevation = 0 },
+        new ElementType { Id = new(21), FamilyName = "Gaine rectangulaire", Name = "Acier galva" }, new ElementType { Id = new(22), FamilyName = "Canalisation", Name = "PVC" },
+        new MEPSystemType { Id = new(51), Name = "Aller" }, new MEPSystemType { Id = new(52), Name = "Retour" },
+        new ElementType { Id = new(28), FamilyName = "Isolation", Name = "19 mm" }, new ElementType { Id = new(29), FamilyName = "Coude", Name = "90" }, .. objets] };
+    // Un tube ou une gaine carrée, d'un bout à l'autre, parallèle à un axe.
+    T Droit<T>(T e, long id, bool gaine, double x, double y, double z, double x2, double y2, double z2, double cote) where T : Element
+    {
+        Placer(e, id, gaine ? BuiltInCategory.OST_DuctCurves : BuiltInCategory.OST_PipeCurves, gaine ? "Gaine" : "Canalisation", gaine ? 21 : 22, Boite3(x, y, z, x2, y2, z2, cote));
+        e.Location = new LocationCurve(new Line(Pt3(x, y, z), Pt3(x2, y2, z2)));
+        e.Reglages[gaine ? BuiltInParameter.RBS_CURVE_WIDTH_PARAM : BuiltInParameter.RBS_PIPE_DIAMETER_PARAM] = new("Taille", cote / Pied);
+        return e;
+    }
+    Solid Boite3(double x, double y, double z, double x2, double y2, double z2, double cote)
+    {
+        double X(double a, double b, double s) => a == b ? a + s * cote / 2 : s < 0 ? Math.Min(a, b) : Math.Max(a, b);
+        return Pave(X(x, x2, -1), X(y, y2, -1), X(z, z2, -1), X(x, x2, 1) - X(x, x2, -1), X(y, y2, 1) - X(y, y2, -1), X(z, z2, 1) - X(z, z2, -1));
+    }
+    MEPCurve Gaine(long id, double y, double z, double x = 0, double x2 = 4, double cote = 0.3) => Droit(new MEPCurve(), id, true, x, y, z, x2, y, z, cote);
+    MEPCurve Tube(long id, double x, double y, double z, double y2) => Droit(new MEPCurve(), id, false, x, y, z, x, y2, z, 0.1);
+    Element Coude(long id, double x, double y, double z)
+    {
+        var e = new FamilyInstance { Location = new LocationPoint(Pt3(x, y, z)) };
+        Placer(e, id, BuiltInCategory.OST_PipeFitting, "Raccords", 29, Pave(x - 0.05, y - 0.05, z - 0.05, 0.1, 0.1, 0.1));
+        return e;
+    }
+    InsulationLiningBase Isolant(long id, long hote, double x, double y, double z, double y2)
+    {
+        var e = new InsulationLiningBase { HostElementId = new(hote) };
+        Placer(e, id, BuiltInCategory.OST_PipeInsulations, "Isolations", 28, Boite3(x, y, z, x, y2, z, 0.14));
+        return e;
+    }
+    (List<Maquette> Toutes, Resultat Resultat) Partiel(Element[] cvcLien, Element[] plbLien, Element[] copiesFaites, bool deuxColonnes = true, double descendu = 0)
+    {
+        var syn = Lot("PRJ_SYN", copiesFaites);
+        syn.Elements.Add(new RevitLinkInstance { Id = new(31), Name = "PRJ_CVC_R25.rvt : 4 : a", Lien = Lot("PRJ_CVC_R25", cvcLien), Position = new() { Origin = Pt3(0, 0, -descendu) } });
+        syn.Elements.Add(new RevitLinkInstance { Id = new(32), Name = "PRJ_PLB_R25.rvt : 5 : a", Lien = Lot("PRJ_PLB_R25", plbLien) });
+        var toutes = Detection.Maquettes(syn).Chargees;
+        var parties = Decoupage.Modes(toutes[0]).Find(m => m.Nom == "par nature d'objet").Parties?.Where(p => p.Lot != "").Select(m => (m, m.Lot)).ToList() ?? [(toutes[0], toutes[0].Lot == "" ? "CVC" : toutes[0].Lot)];
+        var (cvcL, plbL) = ((toutes[1], "CVC"), (toutes[2], "PLB"));
+        var r = Detection.Lancer(toutes, [.. parties, cvcL], deuxColonnes ? [.. parties, cvcL, plbL] : [cvcL, plbL], new Zone(-0.5, 3.25), 0.001, Lecture.Reperes(syn)["partage"], (_, _, _) => { });
+        return (toutes, r);
+    }
+    string Paires(Resultat r) => string.Join(" ", r.Tests.SelectMany(t => t.Conflits.Select(c => $"{t.Nom}:{c.A.Element.Id.Value}/{c.B.Element.Id.Value}{(c.A.Copie ?? c.B.Copie) switch { { } d => "?" + d.Element.Id.Value, _ => "" }}")).OrderBy(x => x, StringComparer.Ordinal))
+        + $" ({r.Remplaces} {r.Deplaces} {r.Incertains})";
+
+    // Trois croisements. 1001 est copiée et descendue, 1002 est copiée sans bouger, 1003 n'est pas copiée.
+    Element[] gaines = [Gaine(1001, 1, 2.5), Gaine(1002, 6, 2.5), Gaine(1003, 10, 2.5)], tubes = [Tube(2001, 2, 0, 2.5, 2), Tube(2002, 2, 5, 2.5, 7), Tube(2003, 2, 9, 2.5, 11)];
+    var (_, fait) = Partiel(gaines, tubes, [Gaine(3001, 1, 2.1), Gaine(3002, 6, 2.5), Tube(3099, 3.5, 30, 2.5, 31)]);
+    Verifier("copie déplacée, copie sur place, réseau non copié", Paires(fait), "CVC vs PLB:1003/2003 CVC vs PLB:3002/2002 (2 1 0)");
+    Verifier("une copie n'est pas comparée à son lot dans le lien", string.Join(", ", fait.Tests.Select(t => t.Nom).Distinct()), "CVC vs PLB");
+    Verifier("deux maquettes ne sont comparées qu'une fois", fait.Tests.Select(t => new HashSet<Maquette> { t.A, t.B }).Distinct(HashSet<Maquette>.CreateSetComparer()).Count(), fait.Tests.Count);
+    // Les deux réseaux d'un clash sont copiés, un seul est déplacé.
+    Verifier("les deux côtés copiés", Paires(Partiel(gaines, tubes, [Gaine(3002, 6, 2.5), Tube(3012, 2, 5, 2.9, 7)]).Resultat), "CVC vs PLB:1001/2001 CVC vs PLB:1003/2003 (2 1 0)");
+    Verifier("les deux côtés copiés sans bouger : un seul clash", Paires(Partiel(gaines, tubes, [Gaine(3002, 6, 2.5), Tube(3012, 2, 5, 2.5, 7)]).Resultat), "CVC vs PLB:1001/2001 CVC vs PLB:1003/2003 CVC vs PLB:3002/3012 (2 0 0)");
+    Verifier("la copie redimensionnée sur place remplace", Paires(Partiel([gaines[1]], [tubes[1]], [Gaine(3002, 6, 2.5, cote: 0.5), Tube(3099, 3.5, 30, 2.5, 31)]).Resultat), "CVC vs PLB:3002/2002 (1 0 0)");
+    Verifier("la copie raccourcie remplace", Paires(Partiel([gaines[1]], [tubes[1]], [Gaine(3002, 6, 2.5, x2: 1.5), Tube(3099, 3.5, 30, 2.5, 31)]).Resultat), " (1 1 0)");
+    Verifier("la copie sortie de la zone remplace", Paires(Partiel([gaines[1]], [tubes[1]], [Gaine(3002, 6, 3.7), Tube(3099, 3.5, 30, 2.5, 31)]).Resultat), " (1 1 0)");
+    Verifier("le lien n'est pas à la même origine", Paires(Partiel([Gaine(1002, 6, 4.5)], [tubes[1]], [Gaine(3002, 6, 2.1), Tube(3099, 3.5, 30, 2.5, 31)], descendu: 2).Resultat), " (1 1 0)");
+    Verifier("un tube coupé en deux remplace le tube entier", Paires(Partiel([gaines[1]], [tubes[1]], [Tube(3012, 2, 5, 2.5, 5.5), Tube(3013, 2, 6.5, 2.5, 7), Gaine(3099, 30, 2.5)]).Resultat), " (1 1 0)");
+    // Aller et retour, identiques et côte à côte : la copie vient de l'un des deux, on ne sait pas lequel. Rien n'est caché.
+    Element[] jumeaux = [Tube(2004, 2, 5, 2.5, 7), Tube(2005, 2.3, 5, 2.5, 7)];
+    Verifier("copie ambiguë : le clash reste et le doute est signalé", Paires(Partiel([gaines[1]], jumeaux, [Tube(3014, 2.15, 5, 2.9, 7), Gaine(3099, 30, 2.5)]).Resultat), "CVC vs PLB:1002/2004?3014 CVC vs PLB:1002/2005?3014 (0 0 2)");
+    Verifier("aller et retour copiés et déplacés ensemble", Paires(Partiel([gaines[1]], jumeaux, [Tube(3014, 2, 5, 2.9, 7), Tube(3015, 2.3, 5, 2.9, 7), Gaine(3099, 30, 2.5)]).Resultat), " (2 2 0)");
+    Verifier("aller et retour copiés, déplacés chacun de son côté", Paires(Partiel([gaines[1]], jumeaux, [Tube(3014, 1.9, 5, 2.9, 7), Tube(3015, 2.6, 5, 2.1, 7), Gaine(3099, 30, 2.5)]).Resultat), " (2 2 0)");
+    T Systeme<T>(T e, long id) where T : Element { e.Reglages[BuiltInParameter.RBS_PIPING_SYSTEM_TYPE_PARAM] = new("Type de système", new ElementId(id)); return e; }
+    Verifier("seul l'aller est copié : son système le dit", Paires(Partiel([gaines[1]], [Systeme(Tube(2004, 2, 5, 2.5, 7), 51), Systeme(Tube(2005, 2.3, 5, 2.5, 7), 52)],
+        [Systeme(Tube(3014, 2.15, 5, 2.9, 7), 51), Gaine(3099, 30, 2.5)]).Resultat), "CVC vs PLB:1002/2005 (1 1 0)");
+    Element[] trame = [Tube(2011, 2, 5, 2.5, 7), Tube(2012, 6, 5, 2.5, 7)];
+    Verifier("la copie est peut-être celle d'un réseau identique plus loin", Paires(Partiel([gaines[1]], trame, [Tube(3021, 3.8, 5, 2.5, 7), Gaine(3099, 30, 2.5)]).Resultat), "CVC vs PLB:1002/2011?3021 CVC vs PLB:1002/3021 (0 0 1)");
+    // Un coude identique à un autre, déplacé avec son tube : le déplacement du tube lève le doute.
+    Element[] ligne = [Tube(2006, 2, 5, 2.5, 5.9), Coude(2007, 2, 6, 2.5), Coude(2008, 2, 6.12, 2.5)];
+    Verifier("le raccord suit son tube", Paires(Partiel([gaines[1]], ligne, [Tube(3016, 2, 5, 2.1, 5.9), Coude(3017, 2, 6, 2.1), Gaine(3099, 30, 2.5)]).Resultat), "CVC vs PLB:1002/2008 (2 2 0)");
+    // Le calorifuge suit son tuyau, sauf si la copie n'en a pas.
+    Element[] isole = [Tube(2009, 2, 5, 2.5, 7), Isolant(2010, 2009, 2, 5, 2.5, 7)];
+    Verifier("calorifuge copié avec son tuyau", Paires(Partiel([gaines[1]], isole, [Tube(3019, 2, 5, 2.0, 7), Isolant(3020, 3019, 2, 5, 2.0, 7), Gaine(3099, 30, 2.5)]).Resultat), " (2 2 0)");
+    Verifier("calorifuge oublié dans la copie : signalé", Paires(Partiel([gaines[1]], isole, [Tube(3019, 2, 5, 2.0, 7), Gaine(3099, 30, 2.5)]).Resultat), "CVC vs PLB:1002/2010?3019 (1 1 1)");
+    // Copies cochées seulement dans « Réseau » : la copie 3012 n'est pas comparée à la copie 3002, donc l'original de l'une garde le clash avec l'autre.
+    Verifier("un original n'est écarté que si sa copie est comparée à sa place", Paires(Partiel([gaines[1]], [tubes[1]], [Gaine(3002, 6, 2.5), Tube(3012, 2, 5, 2.5, 7)], deuxColonnes: false).Resultat).Contains("3002/2002"), true);
+
+    var (toutes, _) = Partiel(gaines, tubes, [Gaine(3001, 1, 2.1), Tube(3012, 2, 5, 2.9, 7)]);
+    var copiees = Decoupage.Modes(toutes[0]).Find(m => m.Nom == "par nature d'objet").Parties.Select(m => (m, m.Lot)).ToList();
+    (Maquette, string)[] liensCvcPlb = [(toutes[1], "CVC"), (toutes[2], "PLB")];
+    Verifier("conseil : copies seules", Decoupage.Conseil(copiees, copiees, true, []).Alerte, true);
+    Verifier("conseil : copies seules, sans aucun lien", Decoupage.Conseil(copiees, copiees, false, []), ("", false));
+    Verifier("conseil : la copie et le lien n'ont pas le même nom de lot", Decoupage.Conseil([(copiees[0].m, "SYN_CVC"), .. liensCvcPlb], [(copiees[0].m, "SYN_CVC"), .. liensCvcPlb], true, []).Texte.Contains("n'a le lot SYN_CVC."), true);
+    Verifier("conseil : copies dans une seule colonne", Decoupage.Conseil(copiees, [.. liensCvcPlb], true, []).Alerte, true);
+    Verifier("conseil : ligne vide à ce niveau", Decoupage.Conseil([copiees[0]], [liensCvcPlb[1]], true, [copiees[0].m]), ("ATTENTION : aucun objet à ce niveau dans « Maquette ouverte : gaines et équipements de CVC ». Cette ligne ne contrôle rien : coches-en une autre.", true));
+    Verifier("objets par niveau", $"{Detection.Compter(Detection.Boites(copiees[0].m), new Zone(-0.5, 3.25))} {Detection.Compter(Detection.Boites(copiees[0].m), new Zone(3, 6))}", "1 0");
+    Verifier("conseil : tout est coché", Decoupage.Conseil([.. copiees, liensCvcPlb[0]], [.. copiees, .. liensCvcPlb], true, []), ("CVC, PLB : tes copies remplacent leur original du lien.", false));
+
+    var rapportPartiel = args.Length > 4 ? args[4] : Path.Combine(Path.GetTempPath(), "clashs-partiel.xml");
+    var avecDoute = Partiel([.. gaines], [.. tubes, Tube(2004, 3, 9, 2.5, 11), Tube(2005, 3.3, 9, 2.5, 11)], [Gaine(3001, 1, 2.1), Gaine(3002, 6, 2.5), Tube(3014, 3.15, 9, 2.9, 11)]).Resultat;
+    Rapport.Ecrire(rapportPartiel, "PRJ_SYN", avecDoute, new Zone(-0.5, 3.25), 0.001, new Repere(new P(), new P(1, 0, 0), new P(0, 1, 0)));
+    var lu = System.Xml.Linq.XDocument.Load(rapportPartiel);
+    Verifier("rapport : copies", $"{lu.Root!.Element("copies")} {string.Join(" ", lu.Descendants("clashobject").Select(o => (string?)o.Attribute("copie")).Where(a => a != null))}", "<copies remplaces=\"2\" deplaces=\"1\" incertains=\"3\" /> 3014 3014 3014");
+}
+
 var place = new Localisation(ensemble);
 Endroit Noter(Conflit c, P? decalage = null) => new() { Point = Lecture.Reperes(copie)["partage"].Placer(c.Contact.Point) + (decalage ?? new P()),
     Objets = [("PRJ_SYN_paul.rvt", c.A.Element.Id.Value), (c.B.Maquette.Ouverte ? "PRJ_SYN_paul.rvt" : "PRJ_STR_R11.rvt", c.B.Element.Id.Value)] };
@@ -400,7 +499,7 @@ Verifier("ID d'un ancien fichier : retrouvé par la position, pas par l'ID", Cho
 // Un lien « PRJ_SYN_ARC » ressemble à la maquette ouverte « PRJ_SYN » : le même ID y désigne un autre objet.
 var voisin = new Localisation([ensemble[0], new Maquette(structure, "PRJ_SYN_ARC.rvt : 7 : a", new Transform())]);
 Verifier("nom exact d'abord", $"[{string.Join(" ", voisin.Reseaux(new Endroit { Place = new(50, 50, 50), Objets = [("PRJ_SYN_ARC.rvt", 801)] }).Select(x => x.Id.Value))}] {voisin.Reseaux(new Endroit { Objets = [("PRJ_SYN.rvt", 801)] }).Count}", "[] 1");
-if (args.Length > 3)
+if (args.Length > 3 && args[3] != "")
 {
     var vrai = Suivi.Lire(args[3]).SelectMany(s => s.Endroits).ToList();
     var resultat3 = place.Caler(vrai);

@@ -84,7 +84,7 @@ Les rapports contiennent des données de projet. Ne les ajoute pas à un dépôt
 - **À ignorer** : regroupé sur une ligne par motif, lots et niveau. Tout reste visible dans l'onglet Détail.
 - **États dans la liste** : Nouveau, Toujours là, Reclassé (même conflit, autre tri proposé), Revenu (il était sorti).
 - **États de sortie** : Résolu (Navisworks le confirme), Absent du rapport, Fusionné dans un autre sujet, Non recontrôlé
-  (son test n'est pas dans le rapport, ou son endroit n'est pas dans la zone choisie dans Revit). Ne présente pas un sujet absent comme résolu : il peut manquer à cause d'un
+  (son test n'est pas dans le rapport ou n'avait aucun objet d'un côté, son endroit n'est pas dans la zone choisie dans Revit, ou seules les copies de son lot ont été contrôlées). Ne présente pas un sujet absent comme résolu : il peut manquer à cause d'un
   filtre à l'export, par exemple si les clashs approuvés ne sont pas inclus.
 - **Numéros** : un sujet garde le sien, même s'il sort puis revient.
 - **Cases jaunes** : à remplir par la personne, et reprises la fois suivante. « Tri validé » l'emporte sur « Tri proposé ».

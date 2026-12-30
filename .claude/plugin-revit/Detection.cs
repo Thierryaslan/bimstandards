@@ -29,6 +29,8 @@ namespace SyntheseTrous
         public readonly P Min = min, Max = max;
         public readonly BuiltInCategory Categorie = Detection.Categorie(element);
         public Maillage? Forme;
+        public Objet? Copie;         // dans un lien : le réseau de la maquette ouverte qui en est la copie (voir Copies)
+        public bool CopieSure;       // sinon, seulement possible
         public readonly SortedSet<string> SousCategories = new(StringComparer.CurrentCulture); // de quoi reconnaître un volume qui n'est pas de la matière
     }
 
@@ -46,6 +48,8 @@ namespace SyntheseTrous
             var (a, b) = Maillage.Boite(Coins);
             return min.X <= b.X && a.X <= max.X && min.Y <= b.Y && a.Y <= max.Y && min.Z <= b.Z && a.Z <= max.Z;
         }
+
+        public Zone Elargie(double marge) => new(Bas - marge, Haut + marge, centre, demiCotes?.Select(d => d * (1 + marge / d.Norme)).ToArray());
 
         public bool Contient(P p) => p.Z >= Bas && p.Z <= Haut
             && (demiCotes == null || demiCotes.All(d => Math.Abs((p - centre).Scalaire(d)) <= d.Scalaire(d)));
@@ -80,6 +84,7 @@ namespace SyntheseTrous
         public Dictionary<string, int> SansForme = [];  // catégorie -> nombre d'objets sans volume, donc non contrôlés
         public int Lumieres;                            // volumes de lumière des luminaires, ignorés
         public int Demolis;                             // objets marqués démolis, ignorés
+        public int Remplaces, Deplaces, Incertains;     // réseaux d'un lien remplacés par leur copie, dont déplacés ; et ceux dont on doute
         public List<string> Trous = [];                 // une liste au format de « Lister les trous » par maquette touchée
     }
 
@@ -157,6 +162,13 @@ namespace SyntheseTrous
         public static IEnumerable<Element> Controles(Document doc) =>
             new FilteredElementCollector(doc).WherePasses(new ElementMulticategoryFilter(Categories)).WhereElementIsNotElementType().ToElements()
                 .Where(e => e.DesignOption is not { IsPrimary: false } && !Reservations.Est(e) && !EstNotreRepere(e));
+
+        const double SousLeNiveau = 0.5; // la dalle du niveau bas est comprise
+        public static Zone Etage(double bas, double haut) => new(bas - SousLeNiveau, haut);
+
+        public static List<(P Min, P Max)> Boites(Maquette m) =>
+            Controles(m.Doc).Where(e => m.Garde == null || m.Garde(e)).Select(e => Boite(m, e)).Where(b => b != null).Select(b => b!.Value).ToList();
+        public static int Compter(List<(P Min, P Max)> boites, Zone zone) => boites.Count(b => zone.Touche(b.Min, b.Max));
 
         static List<Objet> Lister(Maquette m, Zone zone, ref int demolis)
         {
@@ -267,13 +279,19 @@ namespace SyntheseTrous
         }
 
         /// <summary>Les tests à faire. A contre B et B contre A n'en font qu'un, et un lot n'est pas comparé avec lui-même dans une même maquette.</summary>
+        /// <summary>
+        /// Un lot n'est pas comparé avec lui-même dans la maquette ouverte, ni une copie avec son lot resté en lien : elle toucherait son original.
+        /// </summary>
         public static List<Test> Apparier(List<(Maquette Maquette, string Lot)> reseaux, List<(Maquette Maquette, string Lot)> enFace)
         {
             var tests = new List<Test>();
             foreach (var (a, lotA) in reseaux)
                 foreach (var (b, lotB) in enFace)
-                    if (a != b && !(a.Entiere == b.Entiere && lotA.Equals(lotB, StringComparison.OrdinalIgnoreCase)) && !tests.Any(t => t.A == b && t.B == a))
-                        tests.Add(new Test { A = a, B = b, LotA = lotA, LotB = lotB });
+                {
+                    if (a == b || (a.Entiere == b.Entiere || a.Ouverte != b.Ouverte) && lotA.Equals(lotB, StringComparison.OrdinalIgnoreCase) || tests.Any(t => t.A == b && t.B == a || t.A == a && t.B == b)) continue;
+                    // « PLB vs CVC » après « CVC vs PLB » : le même test, avec d'autres maquettes. Il garde le même nom.
+                    tests.Add(tests.Any(t => t.LotA == lotB && t.LotB == lotA) ? new Test { A = b, B = a, LotA = lotB, LotB = lotA } : new Test { A = a, B = b, LotA = lotA, LotB = lotB });
+                }
             return tests;
         }
 
@@ -291,8 +309,20 @@ namespace SyntheseTrous
                 concernees[i].Objets = Lister(concernees[i], zone, ref resultat.Demolis);
             }
 
+            var cotes = resultat.Tests.SelectMany(t => new[] { (Maquette: t.A, Lot: t.LotA), (Maquette: t.B, Lot: t.LotB) }).Distinct().ToList();
+            var ailleurs = 0;
+            foreach (var (lien, lot) in cotes.Where(c => !c.Maquette.Ouverte))
+            {
+                avancer($"Copies des réseaux de {lien.Nom}", 0, 1);
+                var copies = cotes.Where(c => c.Maquette.Ouverte && c.Lot.Equals(lot, StringComparison.OrdinalIgnoreCase)).SelectMany(c => Lister(c.Maquette, zone.Elargie(2), ref ailleurs)).ToList();
+                if (copies.Count > 0) Copies.Relier(lien.Objets, copies, resultat);
+            }
+            var testees = new HashSet<(Maquette, Maquette)>(resultat.Tests.SelectMany(t => new[] { (t.A, t.B), (t.B, t.A) }));
+            bool Remplace(Objet o, Objet enFace) => o.CopieSure && testees.Contains((o.Copie!.Maquette, enFace.Maquette)); // sa copie est contrôlée à sa place
+
             var paires = resultat.Tests.SelectMany(t => Voisins(t.A.Objets.Select(o => (o.Min, o.Max)).ToList(), t.B.Objets.Select(o => (o.Min, o.Max)).ToList())
-                                                        .Select(p => (Test: t, A: t.A.Objets[p.A], B: t.B.Objets[p.B]))).ToList();
+                                                        .Select(p => (Test: t, A: t.A.Objets[p.A], B: t.B.Objets[p.B])))
+                                       .Where(p => !Remplace(p.A, p.B) && !Remplace(p.B, p.A)).ToList();
             // Revit ne se lit que d'un seul fil. Le calcul, lui, utilise tous les processeurs.
             var aLire = paires.SelectMany(p => new[] { p.A, p.B }).Distinct().ToList();
             for (var i = 0; i < aLire.Count; i++)

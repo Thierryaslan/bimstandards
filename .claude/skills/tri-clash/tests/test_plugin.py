@@ -1,8 +1,9 @@
 """Le rapport écrit par le plugin Revit « Détecter les clashs », lu par tri-clash.
 
-Les deux exemples viennent du vrai code du plugin, sur de fausses maquettes de synthèse : exemple-clashs-revit.xml avec les lots en lien,
-exemple-clashs-copie.xml avec les réseaux copiés dans la maquette ouverte. Pour les refaire après un changement :
-    cd .claude/plugin-revit/essais && T=../../skills/tri-clash/tests && dotnet run -- $T/exemple-trous.json $T/exemple-clashs-revit.xml $T/exemple-clashs-copie.xml
+Les trois exemples viennent du vrai code du plugin, sur de fausses maquettes de synthèse : exemple-clashs-revit.xml avec les lots en lien,
+exemple-clashs-copie.xml avec tous les réseaux copiés dans la maquette ouverte, exemple-clashs-partiel.xml avec quelques copies et le reste en lien.
+Pour les refaire après un changement (le quatrième fichier n'est que relu) :
+    cd .claude/plugin-revit/essais && T=../../skills/tri-clash/tests && dotnet run -- $T/exemple-trous.json $T/exemple-clashs-revit.xml $T/exemple-clashs-copie.xml "" $T/exemple-clashs-partiel.xml
 """
 import re
 import sys
@@ -16,6 +17,7 @@ import tri_clash as t  # noqa: E402
 
 EXEMPLE = Path(__file__).parent / "exemple-clashs-revit.xml"
 COPIE = Path(__file__).parent / "exemple-clashs-copie.xml"
+PARTIEL = Path(__file__).parent / "exemple-clashs-partiel.xml"
 REGLES = t.charger_regles(t.REGLES_PAR_DEFAUT)
 
 
@@ -271,3 +273,60 @@ def test_meme_endroit_mais_autres_lots_reste_un_autre_sujet(tmp_path):
     r = recopie(tmp_path, ("CVC vs PLB", "CVC vs SPK"), ("maquettes/PLB", "maquettes/SPK"))
     sujets, _, _ = t.analyser(r, REGLES, precedent)
     assert next(s for s in sujets if "SPK" in s.lots).etat == t.NOUVEAU
+
+
+# --- Seuls les réseaux à corriger sont copiés, le reste est en lien
+
+def test_un_reseau_peut_etre_deja_deplace_reste_a_arbitrer_et_se_signale():
+    sujets, _, alertes = t.analyser(PARTIEL, REGLES)
+    doutes = [s for s in sujets if s.raison.startswith(t.ANCIENNE_PLACE)]
+    assert {e.id for s in doutes for c in s.clashs for e in (c.a, c.b)} >= {"2004", "2005"}
+    assert all(s.tri == t.ARBITRER and "3014" in s.raison for s in doutes)
+    assert any("déjà déplacé" in a and all(s.numero in a for s in doutes) for a in alertes)
+    assert any("2 objet(s) des liens" in a and "dont 1 déplacés" in a for a in alertes)
+
+
+def test_un_doute_ne_ressort_pas_un_clash_ignore(tmp_path):
+    r = variante(tmp_path, "r.xml", (r'distance="-0\.\d+"', 'distance="-0.0005"'), de=PARTIEL)
+    assert {s.tri for s in t.analyser(r, REGLES)[0]} == {t.IGNORER}
+
+
+def lien_puis(dossier, *remplacements):
+    """Un premier suivi avec tous les lots en lien, puis le même rapport, vidé de ses clashs et modifié."""
+    avant = suivi(dossier)
+    r = variante(dossier, "vide.xml", (r"(?s)<clashresult .*?</clashresult>", ""), *remplacements)
+    bilan = t.analyser(r, REGLES, precedent=avant)[1]
+    return len(bilan.sortis), len(bilan.non_controles), bilan
+
+
+def test_un_rapport_complet_fait_sortir_les_sujets(tmp_path):
+    sortis, non_controles, _ = lien_puis(tmp_path)
+    assert sortis and not non_controles
+
+
+@pytest.mark.parametrize("change", [
+    (r'<left elements="\d+"', '<left elements="0"'),               # une ligne sans objet à ce niveau
+    (r'<left elements="(\d+)"', r'<left elements="\1" ouverte="oui"')])  # les copies du lot, sans son lien
+def test_un_rapport_qui_ne_controle_pas_ne_fait_rien_sortir(tmp_path, change):
+    sortis, non_controles, bilan = lien_puis(tmp_path, change)
+    assert non_controles and not sortis
+    # La fois suivante, le suivi s'en souvient encore.
+    t.ecrire_excel(tmp_path / "suite.xlsx", [], bilan, [], "essai")
+    bilan = t.analyser(tmp_path / "vide.xml", REGLES, precedent=tmp_path / "suite.xlsx")[1]
+    assert (len(bilan.sortis), len(bilan.non_controles)) == (0, non_controles)
+
+
+def test_une_copie_corrigee_sort_meme_sans_son_lien(tmp_path):
+    """Tout est copié : un sujet déjà trouvé entre des copies est bien contrôlé par les copies."""
+    avant = suivi(tmp_path, COPIE)
+    r = variante(tmp_path, "r.xml", (r"(?s)<clashresult .*?</clashresult>", ""), de=COPIE)
+    bilan = t.analyser(r, REGLES, precedent=avant)[1]
+    assert bilan.sortis and not bilan.non_controles
+
+
+def test_une_ligne_vide_en_plus_ne_gene_pas(tmp_path):
+    """Le même test avec une autre maquette, vide à ce niveau : l'autre ligne a bien contrôlé."""
+    vide = ('<clashtest name="CVC vs STR" test_type="hard"><left elements="0" ouverte="oui"><clashselection><locator>maquettes/CVC</locator></clashselection></left>'
+            '<right elements="5"><clashselection><locator>maquettes/STR</locator></clashselection></right><clashresults /></clashtest></clashtests>')
+    sortis, non_controles, _ = lien_puis(tmp_path, ("</clashtests>", vide))
+    assert sortis and not non_controles
