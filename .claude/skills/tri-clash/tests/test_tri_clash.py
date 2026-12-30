@@ -438,3 +438,20 @@ def test_entre_reseaux_un_sujet_par_endroit(tmp_path):
 def test_sujets_classes_par_enfoncement(tmp_path):
     sujets, *_ = analyser_revit(tmp_path, clash_revit(1, 0, gaine(1), chemin_cables(2), -0.01), clash_revit(2, 50, gaine(3), chemin_cables(4), -0.09))
     assert [s.penetration_mm for s in sujets] == [90, 10]
+
+
+def test_decouper_un_test_garde_le_suivi(tmp_path):
+    def rapport(nom, *tests):
+        (tmp_path / nom).write_text(ex.xml_rapport([ex.xml_test(n, l, gauche=GAUCHE, droite=DROITE) for n, l in tests]), encoding="utf-8")
+        return tmp_path / nom
+    regles = t.tomllib.loads(CODES)
+    a, b = clash_revit(1, 0, gaine(1), chemin_cables(2)), clash_revit(2, 50, gaine(3), chemin_cables(4))
+    avant = rapport("avant.xml", ("CVC vs PLB ELE", [a, b]))
+    # Navisworks donne de nouveaux GUID aux clashs d'un nouveau test.
+    a2, b2 = (x.replace('guid="', 'guid="n') for x in (a, b))
+    sujets, bilan, _ = t.analyser(rapport("apres.xml", ("CVC vs ELE", [a2, b2])), regles, avant)
+    assert [(s.numero, s.etat) for s in sujets] == [("S-001", t.PERSISTANT), ("S-002", t.PERSISTANT)]
+    assert not bilan.sortis and not bilan.non_controles
+    # L'ancien test est toujours là : un clash du nouveau test est bien un autre clash.
+    sujets, *_ = t.analyser(rapport("deux.xml", ("CVC vs PLB ELE", []), ("CVC vs ELE", [a2])), regles, avant)
+    assert [s.etat for s in sujets] == [t.NOUVEAU]

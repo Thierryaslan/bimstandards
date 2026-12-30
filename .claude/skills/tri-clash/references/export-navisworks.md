@@ -24,7 +24,8 @@ Seule la version **Manage** a le Clash Detective. Les noms de menus peuvent vari
 
 ## Conseils
 
-- Garde les mêmes noms de tests d'une fois à l'autre : ils servent à reconnaître les clashs.
+- Garde les mêmes noms de tests d'une fois à l'autre : ils servent à reconnaître les clashs. Si un test est renommé ou
+  découpé, supprime l'ancien et fais un rapport avant de corriger les maquettes : le suivi se raccroche alors aux éléments.
 - Mets le code du lot dans le nom des fichiers (`PROJET_CVC_R25.nwc`) et des jeux de sélection (`MAQ CVC`).
 - Si les ID d'éléments manquent, vérifie que l'export NWC depuis Revit convertit les ID d'éléments.
 - « Exporter les tests de clash » donne aussi un XML, mais il contient les réglages et pas les résultats.

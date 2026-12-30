@@ -622,12 +622,17 @@ def comparer(sujets, anciens, tests, resolus=frozenset()):
     bilan = Bilan()
     # Un sujet encore actif l'emporte sur un sujet sorti qui aurait porté le même clash.
     connus = {r: a for a in sorted(anciens, key=lambda a: not a.sorti) for r in a.reperes}
+    # Un test renommé ou découpé (« CVC vs PLB ELE » devient « CVC vs PLB » et « CVC vs ELE ») garde son suivi :
+    # si l'ancien test n'est plus dans le rapport, la même paire d'éléments suffit à reconnaître le clash.
+    paire = lambda test, cle: cle.removeprefix(f"{test} | ") if cle else ""
+    renommes = {paire(test, cle): a for a in sorted(anciens, key=lambda a: not a.sorti)
+                for test, cle, _ in a.traces if cle and test not in tests}
     index = {a.numero: a for a in anciens}
     repris, destination, liens = set(), {}, []
     for s in sujets:
         votes, inedits = Counter(), 0
         for c in s.clashs:
-            a = connus.get(c.cle) or connus.get(c.guid)
+            a = connus.get(c.cle) or connus.get(c.guid) or renommes.get(paire(c.test, c.cle))
             if a:
                 votes[a.numero] += 1
             else:
