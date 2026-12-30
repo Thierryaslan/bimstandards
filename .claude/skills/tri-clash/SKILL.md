@@ -6,7 +6,8 @@ description: >-
   et un compte rendu Word par lot. À utiliser dès que la personne parle de clashs, de conflits entre lots, de rapport
   Navisworks ou Clash Detective, de réunion ou de cellule de synthèse, de suivi de clash d'une semaine à l'autre, ou
   dépose un fichier XML exporté de Navisworks, même sans demander explicitement un « tri ». Sert aussi à modifier les
-  règles de tri (« ignore les clashs de moins de 10 mm », « le lot CVC s'appelle GCV chez nous »).
+  règles de tri (« ignore les clashs de moins de 10 mm », « le lot CVC s'appelle GCV chez nous »), et à comparer les
+  clashs aux réservations déjà percées dans Revit, avec un bouton pyRevit qui liste les trous des murs et des dalles.
 compatibility: Python 3.11 ou plus, avec openpyxl et python-docx
 ---
 
@@ -34,6 +35,7 @@ même façon ; ton rôle est de préparer les entrées, de lire le résultat ave
        --regles <...>/regles-projet.toml --sortie <...>/2026-01-12
    ```
 
+   Si la personne a la liste des trous de Revit, ajoute `--trous <...>/trous-<maquette>.json`.
    Il affiche les sujets, ce qui est sorti de la liste et les points à vérifier : pas besoin de relire l'Excel.
 4. **Traite les lignes « À vérifier ».** Un lot non reconnu ou un élément de nature inconnue fausse le tri. Propose
    l'ajout qui manque dans les règles, puis relance. Ne devine pas un lot : demande.
@@ -64,7 +66,9 @@ Les rapports contiennent des données de projet. Ne les ajoute pas à un dépôt
   s'arrête dedans, ou passe dans un trou trop petit ou décalé. C'est une déduction d'après l'enfoncement. Dis-le.
 - **Réservations déjà percées** : demande si elles le sont, et dans quel indice de la maquette structure. Un réseau qui
   passe bien dans son trou ne donne aucun clash. Une « Réservation » veut donc dire trou manquant, ou trou absent de la
-  version chargée. Fais comparer un mur dans Revit et dans Navisworks avant de diffuser la liste.
+  version chargée. Propose le bouton pyRevit « Lister les trous » (`references/trous-revit.md`) : il relève tous les trous
+  de la maquette structure, et la colonne « Trou dans Revit » dit alors s'il en existe un à l'endroit du clash. Sans lui,
+  fais comparer un mur dans Revit et dans Navisworks avant de diffuser la liste.
 - **Volumes de pièces** : les pièces Revit sont des volumes, pas des objets. Leurs clashs sont ignorés et restent au Détail.
   S'il y en a beaucoup et presque aucun avec une cloison ou un plafond, demande si le jeu architecture contient bien ces
   éléments : un test sur un jeu incomplet rassure à tort.
@@ -98,4 +102,5 @@ qu'elle parlait bien d'enfoncement et non de diamètre.
 ## Essayer sans données réelles
 
 `exemple/semaine-1.xml` et `exemple/semaine-2.xml` sont deux rapports fictifs qui se suivent.
-Après une modification du script, lance `python -m pytest tests`.
+Après une modification d'un script, lance `python -m pytest tests`. Le bouton pyRevit doit rester compatible avec IronPython
+2.7 et 3.4 : pas de f-string.

@@ -11,3 +11,5 @@ compte-rendu-clash*.docx
 tests-projet*.toml
 tests-navisworks*.xml
 matrice-tests*.xlsx
+trous-*.json
+trous-*.csv

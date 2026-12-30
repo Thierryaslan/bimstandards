@@ -1,0 +1,4 @@
+title: "Lister\nles trous"
+tooltip: >-
+  Liste les trous des murs, dalles, radiers et toits de la maquette ouverte, avec leur position et leurs dimensions.
+  Ne modifie rien. Avec un mur ou une dalle déjà sélectionné, affiche seulement ses trous, sans créer de fichier.

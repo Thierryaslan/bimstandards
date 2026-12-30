@@ -2,7 +2,7 @@
 """Regroupe, trie et compare les clashs d'un rapport XML Navisworks (Clash Detective).
 
 Exemple :
-    python tri_clash.py rapport.xml --precedent suivi-clash.xlsx --sortie dossier/
+    python tri_clash.py rapport.xml --precedent suivi-clash.xlsx --trous trous-PRJ_STR.json --sortie dossier/
 
 Produit dans le dossier de sortie :
     suivi-clash.xlsx         le tableau de suivi (à redonner la fois suivante avec --precedent)
@@ -12,6 +12,7 @@ Lit seulement le rapport : ne touche ni aux maquettes, ni au fichier Navisworks.
 """
 import argparse
 import datetime as dt
+import json
 import math
 import re
 import sys
@@ -133,6 +134,8 @@ class Clash:
     tri: str = ARBITRER
     raison: str = ""
     hote: "Clash | None" = field(default=None, repr=False)  # pour un isolant : le clash de sa gaine ou de son tuyau
+    trou: str = ""          # ce que la maquette Revit montre à cet endroit de la paroi (voir comparer_trous)
+    trou_detail: str = ""
 
     @property
     def cle(self):
@@ -195,6 +198,19 @@ class Sujet:
             autres = len(elements) - noms[0][1]
             return f"{noms[0][0]} + {autres} autre{'s' if autres > 1 else ''}"
         return f"{libelle(ici)} / {libelle(face)}"
+
+    @property
+    def etat_trou(self):
+        """Ce que la liste des trous de Revit dit de ce sujet : le cas le plus gênant de ses clashs."""
+        return next((e for e in ETATS_TROU if any(c.trou == e for c in self.clashs)), "")
+
+    @property
+    def trou(self):
+        etats = Counter(c.trou for c in self.clashs if c.trou)
+        if len(etats) > 1:
+            return ", ".join(f"{e} ({etats[e]})" for e in ETATS_TROU if etats[e])
+        detail = next((c.trou_detail for c in self.clashs if c.trou_detail), "")
+        return f"{self.etat_trou} : {detail}" if detail else self.etat_trou
 
     @property
     def penetration_mm(self):
@@ -541,6 +557,140 @@ def traversees_ecartees(clashs, regles):
             "Place cette règle après celles des traversées." for nom, k in n.items()]
 
 
+# --------------------------------------------------------------------------- trous relevés dans Revit
+
+ETATS_TROU = (TROU_ABSENT, TROU_FAUX, TROU_VOISIN, TROU_BORD, TROU_PRESENT, TROU_INCONNU) = (
+    "Aucun trou", "Trop petit ou décalé", "Trou à côté", "Au bord de la paroi", "Trou présent", "Non contrôlé")
+MARGE_TROU_M = 0.05    # le point de clash n'est pas exactement au bord du trou
+DEDANS_M = 0.02
+VOISIN_M = 0.5         # plus loin, le trou est pour un autre réseau
+HORS_PAROI_M = 1.0     # un clash plus loin que ça de « sa » paroi : pas le bon repère, ou pas la bonne paroi
+
+
+def lire_trous(chemin):
+    """Fichier du bouton pyRevit « Lister les trous »."""
+    try:
+        donnees = json.loads(Path(chemin).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"Liste des trous illisible ({chemin}) : {e}")
+    if not isinstance(donnees, dict) or donnees.get("format") != "trous-revit":
+        raise SystemExit(f"{chemin} n'est pas une liste de trous. Il faut le fichier .json du bouton « Lister les trous », "
+                         "pas le .csv.")
+    return donnees
+
+
+def distance_contour(p, contour):
+    """Distance du point au bord du contour, vue dans l'axe de la paroi. Négative à l'intérieur."""
+    n = [0.0, 0.0, 0.0]
+    for a, b in zip(contour, contour[1:] + contour[:1]):
+        n[0] += (a[1] - b[1]) * (a[2] + b[2])
+        n[1] += (a[2] - b[2]) * (a[0] + b[0])
+        n[2] += (a[0] - b[0]) * (a[1] + b[1])
+    # Deux axes dans le plan de la paroi.
+    longueur = math.hypot(*n)
+    n = [v / longueur for v in n]
+    u = [n[1], -n[0], 0.0] if abs(n[2]) < 0.9 else [0.0, n[2], -n[1]]
+    longueur = math.hypot(*u)
+    u = [v / longueur for v in u]
+    v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]]
+    plan = [tuple(sum((q[i] - p[i]) * axe[i] for i in range(3)) for axe in (u, v)) for q in contour]
+    proche, dedans = math.inf, False
+    for (x1, y1), (x2, y2) in zip(plan, plan[1:] + plan[:1]):
+        dx, dy = x2 - x1, y2 - y1
+        t = max(0.0, min(1.0, -(x1 * dx + y1 * dy) / (dx * dx + dy * dy or 1)))
+        proche = min(proche, math.hypot(x1 + t * dx, y1 + t * dy))
+        if (y1 > 0) != (y2 > 0) and x1 - y1 * dx / dy > 0:
+            dedans = not dedans
+    return -proche if dedans else proche
+
+
+def etat_du_trou(point, enfoncement_m, paroi):
+    """(état, détail) pour un clash dans une paroi. Le point et les contours sont dans le même repère."""
+    marge = MARGE_TROU_M + min(enfoncement_m, 0.1)
+    ecart, trou = min(((distance_contour(point, t["contour"]), t) for t in paroi["trous"]), key=lambda x: x[0],
+                      default=(math.inf, None))
+    detail = ""
+    if trou:
+        taille = f"Ø{trou['largeur_mm']}" if trou["forme"] == "rond" else f"{trou['largeur_mm']} x {trou['hauteur_mm']}"
+        detail = f"trou {taille} mm" + ("" if trou["traversant"] else ", vu d'un seul côté")
+        detail += f", à {max(0, round(ecart * 100))} cm" if ecart > DEDANS_M else ""
+    if ecart < -DEDANS_M:
+        return TROU_PRESENT, detail
+    if ecart <= marge:
+        return TROU_FAUX, detail
+    # Une dalle peut couper la face d'un mur en plusieurs morceaux : il suffit d'être loin du bord de l'un d'eux.
+    if max((-distance_contour(point, b) for b in paroi["bords"]), default=math.inf) <= marge:
+        return TROU_BORD, ""
+    if ecart <= VOISIN_M:
+        return TROU_VOISIN, detail
+    return TROU_ABSENT, ""
+
+
+def comparer_trous(clashs, listes):
+    """Note pour chaque clash avec une paroi si un trou existe dans Revit. Ne change pas le tri. Renvoie des alertes."""
+    alertes, traites = [], set()
+    # Un radier est un porteur et figure dans la liste ; une poutre, non : elle n'est pas comparée.
+    listees = {i for liste in listes for i in liste["parois"]}
+    concernes = [(c, y) for c in clashs for x, y in [orienter(c)] if c.point and y.id and x.famille in RESEAUX
+                 and (y.famille in ("paroi", "cloison") or y.id in listees)]
+    for liste in listes:
+        maquette, parois = liste["maquette"], liste["parois"]
+        touches = [(c, y, parois[y.id]) for c, y in concernes if y.id in parois and id(c) not in traites]
+        lus = [x for x in touches if x[2].get("bords")]
+
+        def placer(contour, repere):
+            o, ax, ay = repere
+            return [[o[0] + p[0] * ax[0] + p[1] * ay[0], o[1] + p[0] * ax[1] + p[1] * ay[1], o[2] + p[2]] for p in contour]
+
+        def ecarts(repere):
+            """Distance de chaque clash à la boîte qui entoure sa paroi."""
+            for c, _, paroi in lus:
+                points = [p for b in paroi["bords"] for p in placer(b, repere)]
+                yield math.hypot(*(max(min(q[i] for q in points) - c.point[i], c.point[i] - max(q[i] for q in points), 0)
+                                   for i in range(3)))
+        mesures = {nom: sorted(ecarts(repere)) for nom, repere in liste["reperes"].items()} if lus else {}
+        nom = min(mesures, key=lambda n: mesures[n][len(mesures[n]) // 2], default=None)
+        if not nom:
+            alertes.append(f"Aucun mur ni dalle de {maquette} dans les clashs : la liste des trous n'a servi à rien. "
+                           "Vient-elle de la bonne maquette ?")
+            continue
+        if mesures[nom][len(mesures[nom]) // 2] > HORS_PAROI_M:
+            alertes.append(f"Les coordonnées de {maquette} et celles du rapport ne se correspondent pas : trous non comparés.")
+            continue
+
+        repere, places = liste["reperes"][nom], {}
+        for (c, y, paroi), ecart in zip(lus, ecarts(repere)):
+            if ecart > HORS_PAROI_M:
+                continue
+            if y.id not in places:
+                places[y.id] = {"bords": [placer(b, repere) for b in paroi["bords"]],
+                                "trous": [{**t, "contour": placer(t["contour"], repere)} for t in paroi["trous"]]}
+            c.trou, c.trou_detail = etat_du_trou(c.point, max(0.0, -(c.distance_mm or 0) / 1000), places[y.id])
+            traites.add(id(c))
+        fichiers = Counter(y.fichier for c, y, _ in lus if id(c) in traites and y.fichier)
+        for c, y, paroi in touches:
+            if id(c) not in traites and (paroi.get("non_lu") or y.fichier in fichiers):
+                c.trou, c.trou_detail = TROU_INCONNU, paroi.get("non_lu", "paroi déplacée depuis")
+                traites.add(id(c))
+        absentes = {y.id for c, y in concernes if y.fichier in fichiers and y.id not in parois}
+        for c, y in concernes:
+            if y.id in absentes and y.fichier in fichiers:
+                c.trou, c.trou_detail = TROU_INCONNU, "paroi absente de la liste"
+        if absentes:
+            alertes.append(f"{len(absentes)} paroi(s) du rapport absente(s) de {maquette} : {', '.join(sorted(absentes)[:8])}"
+                           f"{'…' if len(absentes) > 8 else ''}. Supprimées ou redessinées depuis ?")
+        # Une copie locale s'appelle « maquette_utilisateur ».
+        autres = [f for f in fichiers if not simplifier(maquette).startswith(simplifier(re.sub(r"\.[a-z]+$", "", f, flags=re.I)))]
+        if autres:
+            alertes.append(f"Le rapport utilise {', '.join(autres)}, mais les trous viennent de {maquette}. Si l'indice est plus "
+                           "récent, les trous sont à jour et les clashs ne le sont pas : recharge la maquette dans Navisworks.")
+        presents = sum(c.trou == TROU_PRESENT for c, _, _ in lus)
+        if presents:
+            alertes.append(f"{presents} clash(s) tombe(nt) dans un trou qui existe dans Revit : la maquette chargée dans "
+                           "Navisworks est sans doute plus ancienne.")
+    return alertes
+
+
 # --------------------------------------------------------------------------- regroupement
 
 def orienter(c, frequence=None):
@@ -800,9 +950,9 @@ def comparer(sujets, anciens, tests, resolus=frozenset()):
 MAX_LIGNES_WORD = 100  # par tableau : au-delà, le compte rendu devient illisible
 
 COLONNES = ["N°", "Tri proposé", "Tri validé", "État", "Sujet", "Lots", "Niveau", "Repère", "Clashs",
-            "Clashs avant", "Enfoncement max (mm)", "Enfoncement avant (mm)", "Pourquoi", "ID côté 1", "ID côté 2",
-            "Responsable", "Échéance", "Commentaire"]
-LARGEURS = [8, 14, 14, 13, 52, 12, 14, 16, 8, 8, 13, 13, 38, 24, 24, 16, 12, 40]
+            "Clashs avant", "Enfoncement max (mm)", "Enfoncement avant (mm)", "Pourquoi", "Trou dans Revit", "ID côté 1",
+            "ID côté 2", "Responsable", "Échéance", "Commentaire"]
+LARGEURS = [8, 14, 14, 13, 52, 12, 14, 16, 8, 8, 13, 13, 38, 30, 24, 24, 16, 12, 40]
 
 
 def ligne_sujet(s):
@@ -814,7 +964,7 @@ def ligne_sujet(s):
             "Repère": ", ".join(reperes[:3]) + ("…" if len(reperes) > 3 else ""), "Clashs": len(s.clashs),
             "Clashs avant": s.avant.get("Clashs"), "Enfoncement max (mm)": s.penetration_mm,
             "Enfoncement avant (mm)": s.avant.get("Enfoncement max (mm)"), "Pourquoi": s.raison,
-            "ID côté 1": ids(ici), "ID côté 2": ids(face), **{k: s.suivi.get(k) for k in SUIVI}}
+            "Trou dans Revit": s.trou or None, "ID côté 1": ids(ici), "ID côté 2": ids(face), **{k: s.suivi.get(k) for k in SUIVI}}
 
 
 def decompte(bilan):
@@ -825,6 +975,12 @@ def decompte(bilan):
         ("Absents du rapport (à confirmer)", etats[ABSENT]),
         ("Fusionnés avec un autre sujet", etats[FUSIONNE]),
         ("Non recontrôlés (test absent)", len(bilan.non_controles))) if n or titre.startswith("Résolus")]
+
+
+def decompte_trous(sujets):
+    """Réservations rangées selon ce que montre Revit. Vide sans liste de trous."""
+    n = Counter(s.etat_trou or "Sans comparaison" for s in sujets if s.tri_final == RESERVATION)
+    return [(e, n[e]) for e in (*ETATS_TROU, "Sans comparaison") if n[e]] if any(s.trou for s in sujets) else []
 
 
 def ecrire_excel(chemin, sujets, bilan, alertes, source):
@@ -889,7 +1045,14 @@ def ecrire_excel(chemin, sujets, bilan, alertes, source):
     paires = Counter(" / ".join(sorted(s.lots)) for s in sujets if s.tri_final != IGNORER)
     for paire, n in paires.most_common():
         r.append([paire, n])
-    for l in (4, ligne_lots):
+    titres = [4, ligne_lots]
+    if trous := decompte_trous(sujets):
+        titres.append(r.max_row + 2)
+        r.cell(titres[-1], 1, "Réservations : trou dans Revit")
+        r.cell(titres[-1], 2, "Sujets")
+        for ligne in trous:
+            r.append(ligne)
+    for l in titres:
         for c in r[l]:
             if c.value:
                 c.font, c.fill = Font(name="Calibri", bold=True, color="FFFFFF"), entete
@@ -911,6 +1074,7 @@ def ecrire_excel(chemin, sujets, bilan, alertes, source):
     # Sujets
     f = tableau("Sujets", COLONNES, [ligne_sujet(s) for s in sujets], LARGEURS)
     f.freeze_panes = "B2"
+    f.column_dimensions[get_column_letter(COLONNES.index("Trou dans Revit") + 1)].hidden = not trous
     fin = max(len(sujets) + 1, 2)
     for nom in SUIVI:
         lettre = get_column_letter(COLONNES.index(nom) + 1)
@@ -940,12 +1104,13 @@ def ecrire_excel(chemin, sujets, bilan, alertes, source):
                "Calque 1": c.a.calque, "Fichier 1": c.a.fichier,
                "Lot 2": c.b.lot, "Élément 2": c.b.nom, "ID 2": c.b.id,
                "Calque 2": c.b.calque, "Fichier 2": c.b.fichier,
+               "Trou dans Revit": c.trou or None, "Trou le plus proche": c.trou_detail or None,
                "Clé": c.cle, "GUID": c.guid} for s in sujets for c in s.clashs]
     colonnes = ["N°", "Test", "Clash", "Groupe Navisworks", "Statut Navisworks", "Distance (mm)", "Niveau", "Repère",
                 "X (m)", "Y (m)", "Z (m)", "Lot 1", "Élément 1", "ID 1", "Calque 1", "Fichier 1",
-                "Lot 2", "Élément 2", "ID 2", "Calque 2", "Fichier 2",
+                "Lot 2", "Élément 2", "ID 2", "Calque 2", "Fichier 2", "Trou dans Revit", "Trou le plus proche",
                 "Clé", "GUID"]
-    tableau("Détail", colonnes, detail, [8, 24, 12, 18, 12, 11, 14, 12, 10, 10, 10, 12, 34, 12, 14, 26, 12, 34, 12, 14, 26, 40, 38])
+    tableau("Détail", colonnes, detail, [8, 24, 12, 18, 12, 11, 14, 12, 10, 10, 10, 12, 34, 12, 14, 26, 12, 34, 12, 14, 26, 20, 30, 40, 38])
     # Onglet masqué : de quoi reconnaître un sujet sorti ou non recontrôlé s'il revient.
     memoire = [{"N°": a.numero, "Test": test, "Clé": cle, "GUID": guid, **dict(zip(("X (m)", "Y (m)", "Z (m)"), point or ()))}
                for a in bilan.sortis + bilan.historique + bilan.non_controles
@@ -977,6 +1142,11 @@ def ecrire_compte_rendu(chemin, sujets, bilan, source):
 
     entetes = ["N°", "Sujet", "Avec", "Niveau", "Repère", "Clashs", "Enfoncement", "État", "Commentaire"]
     largeurs = [1.5, 7.4, 1.8, 2.0, 3.0, 2.2, 2.4, 2.0, 3.8]
+    if any(s.trou for s in actifs):
+        rang = entetes.index("État")
+        entetes.insert(rang, "Trou dans Revit")
+        largeurs[1], largeurs[-1] = 5.6, 2.6
+        largeurs.insert(rang, 3.0)
     for lot in sorted({l for s in actifs for l in s.lots}):
         doc.add_heading(f"Lot {lot}", 1)
         for tri, titre in ((ARBITRER, "À arbitrer"), (RESERVATION, "Réservations à prévoir")):
@@ -998,6 +1168,8 @@ def ecrire_compte_rendu(chemin, sujets, bilan, source):
                     nombre = l["Clashs"] if l["Clashs avant"] in (None, l["Clashs"]) else f"{l['Clashs']} (avant {l['Clashs avant']})"
                     valeurs = [l["N°"], l["Sujet"], avec, l["Niveau"], l["Repère"], nombre,
                                f"{s.penetration_mm} mm" if s.penetration_mm else "", l["État"], l["Commentaire"]]
+                    if "Trou dans Revit" in entetes:
+                        valeurs.insert(entetes.index("Trou dans Revit"), s.trou)
                 for cellule, valeur, largeur in zip(cellules, valeurs, largeurs):
                     cellule.text, cellule.width = "" if valeur is None else str(valeur), Cm(largeur)
             for rang, ligne in enumerate(t.rows):  # pas de ligne coupée entre deux pages, en-tête répété
@@ -1026,7 +1198,7 @@ def ecrire_compte_rendu(chemin, sujets, bilan, source):
 
 # --------------------------------------------------------------------------- programme
 
-def analyser(rapport, regles, precedent=None):
+def analyser(rapport, regles, precedent=None, trous=()):
     """Chaîne complète. Renvoie (sujets, bilan, alertes)."""
     clashs, tests, alertes = lire_rapport(rapport, regles)
     # Un clash marqué « résolu » dans Navisworks n'est plus à traiter.
@@ -1034,6 +1206,7 @@ def analyser(rapport, regles, precedent=None):
     exemplaires = Counter(c.cle for c in clashs)
     resolus = {x for c in clashs if c.statut == "resolved" for x in (exemplaires[c.cle] == 1 and c.cle, c.guid) if x}
     trier(actifs, regles)
+    alertes = comparer_trous(actifs, [lire_trous(t) for t in trous]) + alertes
     sujets = regrouper(actifs, regles.get("reglages", {}))
     anciens = []
     if precedent:
@@ -1041,6 +1214,8 @@ def analyser(rapport, regles, precedent=None):
             anciens = anciens_depuis_sujets(analyser(precedent, regles)[0])
         else:
             anciens = lire_suivi(precedent)
+    if not trous and any(a.ligne.get("Trou dans Revit") for a in anciens):
+        alertes.append("Le suivi précédent comparait les clashs aux trous de Revit, pas celui-ci : redonne la liste des trous.")
     bilan = comparer(sujets, anciens, tests, resolus)
     return sujets, bilan, traversees_ecartees(actifs, regles) + bilan.alertes + alertes
 
@@ -1055,9 +1230,11 @@ def afficher(sujets, bilan, alertes, maximum=30):
             avant = s.avant.get("Clashs")
             evolution = f", avant {avant}" if avant not in (None, len(s.clashs)) else ""
             print(f"  {s.numero} | {s.titre} | {' / '.join(s.lots)} | {', '.join(s.niveaux)} | "
-                  f"{len(s.clashs)} clash(s){evolution} | {s.penetration_mm or '-'} mm | {s.etat} | {s.raison}")
+                  f"{len(s.clashs)} clash(s){evolution} | {s.penetration_mm or '-'} mm | {s.etat} | {s.raison}" + (f" | {s.trou}" if s.trou else ""))
         if len(du_tri) > maximum:
             print(f"  ... et {len(du_tri) - maximum} autres dans l'Excel")
+    if trous := decompte_trous(sujets):
+        print("\nRéservations, trou dans Revit : " + ", ".join(f"{e.lower()} : {n}" for e, n in trous))
     print()
     for titre, n in decompte(bilan):
         print(f"{titre} : {n}")
@@ -1076,16 +1253,18 @@ def main(argv=None):
     p.add_argument("rapport", type=Path, help="rapport XML du Clash Detective")
     p.add_argument("--precedent", type=Path, help="suivi-clash.xlsx (conseillé) ou rapport XML de la fois précédente")
     p.add_argument("--regles", type=Path, default=REGLES_PAR_DEFAUT, help="fichier de règles .toml")
+    p.add_argument("--trous", type=Path, nargs="+", default=[],
+                   help="fichiers trous-<maquette>.json du bouton pyRevit « Lister les trous »")
     p.add_argument("--sortie", type=Path, default=Path("."), help="dossier où écrire les résultats")
     o = p.parse_args(argv)
-    for fichier in filter(None, (o.rapport, o.precedent, o.regles)):
+    for fichier in filter(None, (o.rapport, o.precedent, o.regles, *o.trous)):
         if not fichier.is_file():
             raise SystemExit(f"Fichier introuvable : {fichier}")
     excel, cr = o.sortie / "suivi-clash.xlsx", o.sortie / "compte-rendu-clash.docx"
     if o.precedent and excel.exists() and excel.resolve() == o.precedent.resolve():
         raise SystemExit("Le résultat écraserait le suivi précédent. Choisis un autre dossier avec --sortie.")
 
-    sujets, bilan, alertes = analyser(o.rapport, charger_regles(o.regles), o.precedent)
+    sujets, bilan, alertes = analyser(o.rapport, charger_regles(o.regles), o.precedent, o.trous)
     o.sortie.mkdir(parents=True, exist_ok=True)
     ecrire_excel(excel, sujets, bilan, alertes, o.rapport.name)
     ecrire_compte_rendu(cr, sujets, bilan, o.rapport.name)
