@@ -1,4 +1,4 @@
-﻿# Onglet de Revit où mettre le bouton « Lister les trous ».
+﻿# Onglet de Revit où mettre les boutons « Détecter les clashs » et « Lister les trous ».
 # Remplace le nom ci-dessous par celui de ton onglet, écrit exactement comme dans le ruban
 # (majuscules, accents et espaces compris). Enregistre, puis redémarre Revit.
 Synthèse

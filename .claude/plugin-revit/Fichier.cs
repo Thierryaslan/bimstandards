@@ -48,16 +48,19 @@ namespace SyntheseTrous
             $"\"axes\":{Contour(r.Axes)},\"cases\":{Liste(r.Cases.Select(Texte))}," +
             $"\"percee\":{(r.Percee is { } p ? p ? "true" : "false" : "null")},\"paroi\":{Texte(r.Paroi?.ToString(Neutre))}}}";
 
+        /// <summary>La liste des trous et des réservations, telle que la lit tri-clash.</summary>
+        public static string Json(string maquette, string revit, Dictionary<string, Repere> reperes, List<Paroi> parois, List<Reservation> reservations) =>
+            new StringBuilder($"{{\"format\":\"trous-revit\",\"version\":1,\"maquette\":{Texte(maquette)},\"revit\":{Texte(revit)},")
+                .Append($"\"date\":\"{DateTime.Today.ToString("yyyy-MM-dd", Neutre)}\",\"reperes\":{{")
+                .Append(string.Join(",", reperes.Select(r => $"{Texte(r.Key)}:[{Point(r.Value.Origine)},{Point(r.Value.X)},{Point(r.Value.Y)}]")))
+                .Append("},\"parois\":{\n").Append(string.Join(",\n", parois.Select(Fiche)))
+                .Append("\n},\"reservations\":[\n").Append(string.Join(",\n", reservations.Select(Fiche))).Append("\n]}").ToString();
+
         /// <summary>Renvoie le chemin du .csv.</summary>
         public static string Ecrire(string chemin, string maquette, string revit, Dictionary<string, Repere> reperes, List<Paroi> parois,
                                     List<Reservation> reservations)
         {
-            var json = new StringBuilder($"{{\"format\":\"trous-revit\",\"version\":1,\"maquette\":{Texte(maquette)},\"revit\":{Texte(revit)},")
-                .Append($"\"date\":\"{DateTime.Today.ToString("yyyy-MM-dd", Neutre)}\",\"reperes\":{{")
-                .Append(string.Join(",", reperes.Select(r => $"{Texte(r.Key)}:[{Point(r.Value.Origine)},{Point(r.Value.X)},{Point(r.Value.Y)}]")))
-                .Append("},\"parois\":{\n").Append(string.Join(",\n", parois.Select(Fiche)))
-                .Append("\n},\"reservations\":[\n").Append(string.Join(",\n", reservations.Select(Fiche))).Append("\n]}");
-            File.WriteAllText(chemin, json.ToString(), new UTF8Encoding(false));
+            File.WriteAllText(chemin, Json(maquette, revit, reperes, parois, reservations), new UTF8Encoding(false));
 
             var csv = new StringBuilder("Nature;ID;Catégorie;Type;Niveau;Forme;Largeur (mm);Hauteur (mm);Détail;" +
                                         "Bas / niveau (m);X centre (m);Y centre (m);Z centre (m)\r\n");

@@ -168,4 +168,110 @@ var grosse = new Document { Elements = Enumerable.Range(1000, 5000).Select(i => 
 var n = Lecture.Chercher(grosse).Count(e => Lecture.Lire(grosse, e, options)!.Trous.Count == 3);
 Verifier("5 000 parois", n, 5000);
 Console.WriteLine($"       calcul seul, sans la lecture par Revit : {(DateTime.Now - debut).TotalSeconds:0.0} s");
+
+// --- Détecter les clashs : une maquette de synthèse avec la structure, tournée de 30°, et le CVC en lien
+XYZ Pt3(double x, double y, double z) => new(x / Pied, y / Pied, z / Pied);
+Solid Pave(double x, double y, double z, double l, double p, double h, List<(double U, double V)>? rond = null, char axe = 'y')
+{
+    // Un contour extrudé : un pavé, ou un tube dont « rond » donne la section, le long de y ou de z.
+    var c = rond ?? Rectangle(x, y, l, p);
+    XYZ S((double U, double V) q, bool fin) => rond == null ? Pt3(q.U, q.V, fin ? z + h : z) : axe == 'z' ? Pt3(q.U, q.V, fin ? z + h : z) : Pt3(q.U, fin ? y + p : y, q.V);
+    int n = c.Count;
+    var t = new List<int>();
+    for (var i = 0; i < n; i++) { var j = (i + 1) % n; t.AddRange([i, j, n + j, i, n + j, n + i]); if (i > 0 && i < n - 1) t.AddRange([0, i + 1, i, n, n + i, n + i + 1]); }
+    return new Solid { Decoupe = new Mesh([.. c.Select(q => S(q, false)), .. c.Select(q => S(q, true))], [.. t]) };
+}
+Solid AvecFaces(Solid s, Solid faces) { s.Faces = faces.Faces; return s; }
+void Placer(Element e, long id, BuiltInCategory type, string categorie, long typeId, Solid s)
+    { e.Id = new(id); e.Type = type; e.Category = new() { Name = categorie, Id = new((long)type) }; e.TypeId = new(typeId); e.Forme = () => [s]; }
+Element Objet(long id, BuiltInCategory type, string categorie, long typeId, Solid s) { var e = new Element { LevelId = new(1) }; Placer(e, id, type, categorie, typeId, s); return e; }
+
+var structure = new Document { Title = "PRJ_STR_R12", Elements = [
+    new Level { Id = new(1), Name = "Niv 0", ProjectElevation = 0 },
+    new ElementType { Id = new(11), FamilyName = "Mur de base", Name = "Voile BA 20" }, new ElementType { Id = new(12), FamilyName = "Sol", Name = "Dalle 25" },
+    new ElementType { Id = new(13), FamilyName = "Béton - Poutre rectangulaire", Name = "30x60" },
+    Objet(501, BuiltInCategory.OST_Walls, "Murs", 11, AvecFaces(Pave(0, 5, 0, 8, 0.2, 3), Plaque(Rectangle(0, 0, 8, 3), [], [], 0.2, (u, v, w) => new(u, 5 + w, v)))),
+    Objet(502, BuiltInCategory.OST_Floors, "Sols", 12, AvecFaces(Pave(0, 0, 3, 8, 10, 0.25), Plaque(Rectangle(0, 0, 8, 10), [], [], 0.25, (u, v, w) => new(u, v, 3 + w)))),
+    Objet(503, BuiltInCategory.OST_StructuralFraming, "Ossature", 13, Pave(0, 8, 2.4, 8, 0.3, 0.6)),
+    new FamilyInstance { Symbol = new() { FamilyName = "RSV_RECT" } },
+] };
+var reservee = (FamilyInstance)structure.Elements[^1]; // posée sur le passage du tube 703, pas percée
+Placer(reservee, 590, BuiltInCategory.OST_GenericModel, "Modèles génériques", -1, Pave(5.8, 4.9, 1.3, 0.4, 0.4, 0.4));
+reservee.Forme = () => { var s = Pave(5.8, 4.9, 1.3, 0.4, 0.4, 0.4); s.Edges = [new Edge([.. s.Decoupe!.Vertices])]; return [s]; };
+
+var cvc = new Document { Title = "PRJ_CVC_R25", Elements = [
+    new Level { Id = new(1), Name = "RDC", ProjectElevation = 0 }, new ElementType { Id = new(21), FamilyName = "Gaine rectangulaire", Name = "Acier galva" },
+    new ElementType { Id = new(25), FamilyName = "Réservoir", Name = "500 L" },
+    new ElementType { Id = new(22), FamilyName = "Canalisation", Name = "Acier T10" }, new MEPSystemType { Id = new(23), Name = "Air neuf", MaterialId = new(24) }, new Element { Id = new(24), Name = "AN" },
+    Objet(701, BuiltInCategory.OST_DuctCurves, "Gaine", 21, Pave(2, 1, 1.2, 0.5, 6, 0.3)),                                          // traverse le voile 501
+    Objet(702, BuiltInCategory.OST_PipeCurves, "Canalisation", 22, Pave(0, 7, 0, 0, 2, 0, Cercle(4, 2.7, 0.05))),                    // traverse la poutre 503
+    Objet(703, BuiltInCategory.OST_PipeCurves, "Canalisation", 22, Pave(0, 1, 0, 0, 5, 0, Cercle(6, 1.5, 0.05))),                    // dans sa réservation
+    Objet(704, BuiltInCategory.OST_PipeCurves, "Canalisation", 22, Pave(0, 0, 2.9, 0, 0, 0.6, Cercle(1, 1, 0.04), 'z')),             // traverse la dalle 502
+    Objet(705, BuiltInCategory.OST_DuctCurves, "Gaine", 21, Pave(7, 5.17, 0.5, 0.4, 2, 0.4)),                                       // entre de 30 mm dans le voile
+    Objet(706, BuiltInCategory.OST_PipeCurves, "Canalisation", 22, Pave(0, 1, 0, 0, 6, 0, Cercle(3, 30, 0.05))),                     // hors de la zone
+    Objet(707, BuiltInCategory.OST_DuctCurves, "Gaine", 21, Pave(1, 1, 1.2, 0.5, 6, 0.3)),                                          // démolie
+    Objet(708, BuiltInCategory.OST_DuctFitting, "Raccords de gaine", 21, new Solid { Illisible = true, Faces = [new Autodesk.Revit.DB.Face { Maille = Pave(2, 7, 1.2, 0.5, 2, 0.3).Decoupe }] }), // découpé face par face, sans conflit
+    Objet(709, BuiltInCategory.OST_MechanicalEquipment, "Équipement de génie climatique", 25, Pave(3.5, 4, 0.2, 0.5, 1.1, 0.8)),
+    // Luminaires sous la dalle : la lumière descend sur 2 m et englobe la gaine 701. Le style est sur le volume, ou seulement sur ses faces.
+    new GraphicsStyle { Id = new(26), GraphicsStyleCategory = new() { Name = "Source lumineuse", Id = new((long)BuiltInCategory.OST_LightingFixtureSource), Parent = new() { Name = "Luminaires" } } },
+    Objet(710, BuiltInCategory.OST_LightingFixtures, "Luminaires", 25, Pave(5, 4, 2.8, 0.3, 0.3, 0.1)),
+    Objet(711, BuiltInCategory.OST_LightingFixtures, "Luminaires", 25, Pave(2, 4, 2.8, 0.3, 0.3, 0.1)),
+] };
+foreach (var id in new[] { 710, 711 })
+{
+    var lumiere = Pave(1, 1, 0.8, 5, 5, 2);
+    if (id == 710) lumiere.GraphicsStyleId = new(26); else lumiere.Faces = [new Autodesk.Revit.DB.Face { GraphicsStyleId = new(26) }];
+    var (luminaire, appareil) = (cvc.Elements.Find(e => e.Id.Value == id)!, Pave(id == 710 ? 5 : 2, 4, 2.8, 0.3, 0.3, 0.1));
+    luminaire.Forme = () => [appareil, new GeometryInstance { Contenu = [lumiere] }];
+}
+cvc.Elements.Find(e => e.Id.Value == 707)!.DemolishedPhaseId = new(5);
+cvc.Elements.Find(e => e.Id.Value == 701)!.Reglages[BuiltInParameter.RBS_DUCT_SYSTEM_TYPE_PARAM] = new("Type de système", new ElementId(23));
+double c3 = Math.Cos(Math.PI / 6), s3 = Math.Sin(Math.PI / 6);
+Transform Pose() => new() { BasisX = new(c3, s3, 0), BasisY = new(-s3, c3, 0), Origin = Pt3(10, 20, 0) }; // les deux lots sont tournés pareil
+P Synthese(double x, double y, double z) => new(10 + x * c3 - y * s3, 20 + x * s3 + y * c3, z);
+XYZ Bout(double x, double y) { var p = Synthese(x, y, 0); return Pt3(p.X, p.Y, 0); }
+var synthese = new Document { Title = "PRJ_SYN", Elements = [
+    new Level { Id = new(2), Name = "R+1", ProjectElevation = 3.25 / Pied }, new Level { Id = new(1), Name = "RDC", ProjectElevation = 0 },
+    new RevitLinkInstance { Id = new(31), Name = "PRJ_STR_R12.rvt : 4 : emplacement <Non partagé>", Lien = structure, Position = Pose() },
+    new RevitLinkInstance { Id = new(32), Name = "PRJ_CVC_R25.rvt : 5 : emplacement <Non partagé>", Lien = cvc, Position = Pose() },
+    new RevitLinkInstance { Id = new(33), Name = "PRJ_ELE_R03.rvt : 6 : emplacement <Non partagé>" },
+    new Grid { Id = new(41), Name = "A", Curve = new Line(Bout(0, 0), Bout(0, 10)) }, new Grid { Id = new(42), Name = "B", Curve = new Line(Bout(6, 0), Bout(6, 10)) },
+    new Grid { Id = new(43), Name = "1", Curve = new Line(Bout(0, 5), Bout(8, 5)) }, new Grid { Id = new(44), Name = "2", Curve = new Line(Bout(0, 9), Bout(8, 9)) },
+] };
+synthese.ActiveProjectLocation.Calcul = p => new ProjectPosition { EastWest = p.X + 1000 / Pied, NorthSouth = p.Y - 500 / Pied, Elevation = p.Z + 50 / Pied };
+
+var (maquettes, dechargees) = Detection.Maquettes(synthese);
+Verifier("liens chargés et déchargés", string.Join(", ", maquettes.Select(m => m.Nom.Split(' ')[0])) + " / " + dechargees.Count, "PRJ_SYN, PRJ_CVC_R25.rvt, PRJ_STR_R12.rvt / 1");
+Verifier("niveaux, du bas vers le haut", string.Join(", ", Detection.Niveaux(maquettes).Select(n => $"{n.Nom} {n.Altitude:0.00}")), "RDC 0,00, R+1 3,25");
+var partage = Lecture.Reperes(synthese)["partage"];
+var etapes = new HashSet<string>();
+Resultat Detecter(Zone zone, Action<string, int, int>? suivre = null) => Detection.Lancer(maquettes, [(maquettes[1], "CVC"), (maquettes[2], "STR")], [(maquettes[2], "STR"), (maquettes[1], "CVC")], zone, 0.001, partage, suivre ?? ((t, _, _) => { lock (etapes) etapes.Add(t); }));
+var trouve = Detecter(new Zone(-0.5, 3.25));
+Verifier("A contre B et B contre A : un seul test", string.Join(", ", trouve.Tests.Select(t => t.Nom)), "CVC vs STR");
+string Fiche(Conflit c) => $"{c.A.Element.Id.Value}/{c.B.Element.Id.Value} {c.Repere} {c.Niveau} {c.Passage!.Etat} {c.Passage.Forme} {c.Passage.LargeurMm}x{c.Passage.HauteurMm} {Detection.Enfoncement(c) * 1000:0}";
+Verifier("conflits trouvés", "\n" + string.Join("\n", trouve.Tests[0].Conflits.Select(Fiche)), "\n" + string.Join("\n",
+    "701/501 1-A RDC oui rectangulaire 500x300 500", "709/501 1-B RDC non rectangulaire 500x800 100", "702/503 2-B RDC oui rond 100x100 100", "703/501 1-B RDC oui rond 100x100 100",
+    "704/502 1-A RDC oui rond 80x80 80", "705/501 1-B RDC non rectangulaire 400x400 30"));
+var axeAttendu = Synthese(2.25, 5.1, 1.35);
+Verifier("axe du passage", (trouve.Tests[0].Conflits[0].Passage!.Axe - axeAttendu).Norme < 0.001, true);
+Verifier("démolis et illisibles", $"{trouve.Demolis} {trouve.SansForme.Count}", "1 0");
+Verifier("volumes de lumière ignorés", trouve.Lumieres, 2);
+Verifier("étapes affichées", etapes.Count >= 4, true);
+P[] demi = [new P(c3, s3, 0) * 1, new P(-s3, c3, 0) * 1, new P(0, 0, 5)];
+Verifier("zone de coupe autour de la gaine", string.Join(" ", Detecter(new Zone(-0.5, 3.25, Synthese(2, 5, 0), demi)).Tests[0].Conflits.Select(c => c.A.Element.Id.Value)), "701");
+var arrete = false;
+try { Detecter(new Zone(-0.5, 3.25), (t, _, _) => { if (t.StartsWith("Lecture des formes")) throw new OperationCanceledException(); }); } catch (OperationCanceledException) { arrete = true; }
+Verifier("annulation", arrete, true);
+trouve = Detecter(new Zone(-0.5, 3.25));
+var rapport = args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "clashs-RDC.xml");
+Rapport.Ecrire(rapport, synthese.Title, trouve, new Zone(-0.5, 3.25), 0.001, partage);
+Verifier("rapport lisible", System.Xml.Linq.XDocument.Load(rapport).Descendants("clashresult").Count(), 6);
+
+Verifier("même maquette, autre indice", $"{Memoire.MemeMaquette("PRJ_B_7010_XX_02_0023.rvt : 5 : a", "PRJ_B_7010_XX_02_0024.rvt : 9 : a")} {Memoire.MemeMaquette("PRJ_B_7010_XX_02_0023", "PRJ_B_7020_XX_02_0023")} {Memoire.MemeMaquette("PRJ_CVC_R25", "PRJ_CVC_R26")} {Memoire.MemeMaquette("PRJ_CVC_R25", "PRJ_STR_R25")}", "True False True False");
+Verifier("lot deviné", $"{Memoire.DevinerLot("PRJ_CVC_R25.rvt : 5 : a")} {Memoire.DevinerLot("PRJ_GO_02")} [{Memoire.DevinerLot("PRJ_7010_02")}]", "CVC STR []");
+var souvenir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "clashs.txt");
+Memoire.Ecrire(souvenir, [["1", "0", "CVC", "PRJ_CVC_R25"], ["0", "1", "STR", "PRJ_STR_R12"]]);
+Memoire.Ecrire(souvenir, [["0", "1", "CVC", "PRJ_CVC_R26"]]);
+Verifier("choix retenus", string.Join(" | ", Memoire.Lire(souvenir).Select(l => string.Join(" ", l))), "0 1 CVC PRJ_CVC_R26 | 0 1 STR PRJ_STR_R12");
+Verifier("un réservoir n'est pas une réservation", $"{Reservations.Est(new FamilyInstance { Symbol = new() { FamilyName = "CVC_Réservoir 500L" } })} {Reservations.Est(new FamilyInstance { Symbol = new() { FamilyName = "Réservation ronde" } })}", "False True");
 return erreurs;

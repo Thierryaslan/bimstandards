@@ -72,10 +72,56 @@ namespace SyntheseTrous
             return dedans;
         }
 
+        static (P U, P V) Axes(P normale)
+        {
+            var u = (Math.Abs(normale.Z) < 0.7 ? new P(0, 0, 1) : new P(1, 0, 0)).Vectoriel(normale).Unitaire;
+            return (u, normale.Vectoriel(u));
+        }
+
+        /// <summary>Milieu du contour, vu dans l'axe de la paroi.</summary>
+        public static P Milieu(List<P> c, P normale)
+        {
+            var (u, v) = Axes(normale);
+            double M(P axe) => (c.Min(p => p.Scalaire(axe)) + c.Max(p => p.Scalaire(axe))) / 2;
+            return u * M(u) + v * M(v) + normale * c[0].Scalaire(normale);
+        }
+
+        /// <summary>Le contour tendu autour des points, vu dans l'axe de la paroi. Les points à moins de 0,2 mm d'un côté sont oubliés.</summary>
+        public static List<P> Enveloppe(List<P> points, P normale)
+        {
+            var (u, v) = Axes(normale);
+            var tries = points.Select(p => (P: p, X: p.Scalaire(u), Y: p.Scalaire(v))).OrderBy(p => p.X).ThenBy(p => p.Y).ToList();
+            List<(P P, double X, double Y)> Moitie(IEnumerable<(P P, double X, double Y)> suite)
+            {
+                var h = new List<(P P, double X, double Y)>();
+                foreach (var p in suite)
+                {
+                    if (h.Count > 0 && Math.Abs(h[h.Count - 1].X - p.X) + Math.Abs(h[h.Count - 1].Y - p.Y) < 1e-6) continue;
+                    while (h.Count > 1)
+                    {
+                        var (a, b) = (h[h.Count - 2], h[h.Count - 1]);
+                        if ((b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X) > 0) break;
+                        h.RemoveAt(h.Count - 1);
+                    }
+                    h.Add(p);
+                }
+                return h;
+            }
+            List<(P P, double X, double Y)> bas = Moitie(tries), haut = Moitie(Enumerable.Reverse(tries));
+            var tour = bas.Take(Math.Max(1, bas.Count - 1)).Concat(haut.Take(Math.Max(0, haut.Count - 1))).ToList();
+            for (var i = 0; i < tour.Count && tour.Count > 3;)
+            {
+                var (a, b, c) = (tour[(i + tour.Count - 1) % tour.Count], tour[i], tour[(i + 1) % tour.Count]);
+                double dx = c.X - a.X, dy = c.Y - a.Y, l = Math.Sqrt(dx * dx + dy * dy);
+                if (l < 1e-9 || Math.Abs(dx * (b.Y - a.Y) - dy * (b.X - a.X)) / l < 0.0002) tour.RemoveAt(i); else i++;
+            }
+            return tour.Select(p => p.P).ToList();
+        }
+
         static double Etendue(List<P> c, P axe) => c.Max(p => p.Scalaire(axe)) - c.Min(p => p.Scalaire(axe));
 
         /// <summary>Dans un mur, la hauteur est verticale. Dans une dalle, la largeur est le grand côté.</summary>
-        static (string Forme, double Largeur, double Hauteur) Mesurer(List<P> contour, P normale)
+        public static (string Forme, double Largeur, double Hauteur) Mesurer(List<P> contour, P normale)
         {
             var centre = Centre(contour);
             var rayons = contour.Select(p => (p - centre).Norme).ToList();

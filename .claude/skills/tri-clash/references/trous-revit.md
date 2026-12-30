@@ -5,7 +5,8 @@ chaque clash avec un mur ou une dalle, si un trou existe à cet endroit. Il lit 
 le nom contient « réservation », « RSV » ou « percement ») et dit s'ils percent vraiment la paroi. Il ne modifie rien dans Revit : sa commande est
 déclarée en lecture seule.
 
-Le plugin prêt à installer est `plugin-lister-les-trous.zip`, pour Revit 2023, 2024 et 2025. Il n'est pas dans ce skill, car
+Le plugin prêt à installer est `plugin-synthese-revit.zip`, pour Revit 2023, 2024 et 2025. Il contient deux boutons :
+**Lister les trous**, décrit ici, et **Détecter les clashs** (`clashs-revit.md`), dont le rapport contient déjà les trous. Il n'est pas dans ce skill, car
 Claude refuse d'importer un skill qui contient un zip. Il est dans le dépôt GitHub `bimstandards`, dossier `.claude/plugin-revit/`. Si
 tu n'y as pas accès, demande le fichier à la personne : elle l'a peut-être déjà installé. La lecture des trous et
 des objets de réservation a tourné sur une vraie maquette dans Revit 2023, pas encore dans 2024 et 2025. Au premier usage chez
@@ -22,7 +23,9 @@ percées, elles ne disent pas qu'une demande attend une réponse.
 3. Dans l'Explorateur, ouvre `%APPDATA%\Autodesk\Revit\Addins\2024` (ou l'autre année). Copie dedans le **contenu** du dossier
    de la même année : le fichier `SyntheseTrous.addin` et le dossier `SyntheseTrous`, côte à côte.
 4. Ouvre Revit. Il signale un plugin non signé : choisis de toujours le charger. L'onglet **Synthèse**, ou celui choisi ci-dessous, contient
-   le bouton.
+   les boutons.
+
+Pour remplacer une version plus ancienne, ferme Revit et écrase les deux éléments. S'il y a un `onglet.txt` à garder, copie-le avant.
 
 « Assemblage introuvable » au démarrage : le dossier `SyntheseTrous` n'est pas à côté du `.addin`. Si l'onglet manque : vérifie l'année du dossier, que le `.addin` n'est pas dans un sous-dossier, et que le `.dll` est débloqué
 (clic droit > Propriétés). Sur un poste d'entreprise, le service informatique doit parfois l'autoriser. Pour le désinstaller,
@@ -32,7 +35,7 @@ supprime ces deux éléments.
 
 Le nom de l'onglet est dans `SyntheseTrous\onglet.txt`, à côté du `.dll`. La personne y écrit celui de ses autres plugins,
 exactement comme dans le ruban, puis redémarre Revit. Si un nouvel onglet apparaît, le nom est mal recopié. Si elle donne le nom,
-mets-le toi-même dans les trois `onglet.txt` du zip avant de l'envoyer. En remplaçant une version, il faut garder ce fichier.
+mets-le toi-même dans les trois `onglet.txt` du zip avant de l'envoyer.
 
 ## Essayer sur un seul mur
 
@@ -70,6 +73,7 @@ de l'architecture ne sont pas lus, sauf en lançant aussi le plugin dans la maqu
 
 Le code C# est dans le dépôt GitHub `bimstandards`, dossier `.claude/plugin-revit/`. Il faut le SDK .NET 8 de Microsoft. Après un changement :
 
-1. `dotnet run` dans `essais/` : fait tourner le code sur une fausse maquette, sans Revit.
-2. Refais `tests/exemple-trous.json` (commande en tête de `tests/test_trous.py`), puis lance `python -m pytest tests`.
+1. `dotnet run -c Release` dans `essais-collision/` : vérifie le calcul des conflits sur des formes connues. Puis `dotnet run` dans
+   `essais/` : fait tourner le reste sur une fausse maquette, sans Revit.
+2. Refais les deux exemples de `tests/` (commande en tête de `tests/test_plugin.py`), puis lance `python -m pytest tests`.
 3. `emballer.sh` : compile les trois versions et remplace le zip.

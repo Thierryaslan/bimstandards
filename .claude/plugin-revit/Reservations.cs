@@ -54,15 +54,18 @@ namespace SyntheseTrous
 
     public static class Reservations
     {
-        static readonly Regex Nom = new(@"r[ée]serv|(^|[^a-z])rsv([^a-z]|$)|percement", RegexOptions.IgnoreCase);
+        static readonly Regex Nom = new(@"r[ée]serv(?!oir)|(^|[^a-z])rsv([^a-z]|$)|percement", RegexOptions.IgnoreCase);
 
-        public static List<Reservation> Lire(Document doc, Options options)
+        /// <summary>Un objet qui demande un trou. Un réservoir n'en est pas un.</summary>
+        public static bool Est(Element e) => e is FamilyInstance f && (Nom.IsMatch(f.Symbol?.FamilyName ?? "") || Nom.IsMatch(f.Name));
+
+        public static List<Reservation> Lire(Document doc, Options options, Func<Element, bool>? garder = null)
         {
             var liste = new List<Reservation>();
             foreach (var objet in new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance)).ToElements().OfType<FamilyInstance>())
             {
                 var famille = objet.Symbol?.FamilyName ?? "";
-                if (!Nom.IsMatch(famille) && !Nom.IsMatch(objet.Name)) continue;
+                if (!Est(objet) || garder != null && !garder(objet)) continue;
                 var solide = Solides(objet.get_Geometry(options)).OrderByDescending(s => s.Volume).FirstOrDefault();
                 if (solide == null) continue; // une étiquette ou un symbole
                 var points = new List<P>();

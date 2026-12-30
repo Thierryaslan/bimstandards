@@ -1,0 +1,290 @@
+<?xml version="1.0" encoding="utf-8"?>
+<exchange units="m" filename="PRJ_SYN.rvt" source="plugin-revit" version="1">
+  <zone bas="49.5000" haut="53.2500" />
+  <lumieres nombre="2" />
+  <demolis nombre="1" />
+  <batchtest>
+    <clashtests>
+      <clashtest name="CVC vs STR" test_type="hard" tolerance="0.0010">
+        <left elements="9">
+          <clashselection>
+            <locator>maquettes/CVC</locator>
+          </clashselection>
+        </left>
+        <right elements="3">
+          <clashselection>
+            <locator>maquettes/STR</locator>
+          </clashselection>
+        </right>
+        <clashresults>
+          <clashresult name="Conflit1" status="new" distance="-0.5000">
+            <clashpoint>
+              <pos3f x="1009.3986" y="-474.4583" z="51.3500" />
+            </clashpoint>
+            <gridlocation>1-A : RDC</gridlocation>
+            <passage traverse="oui" forme="rectangulaire" largeur_mm="500" hauteur_mm="300">
+              <axe x="1009.3986" y="-474.4583" z="51.3500" />
+            </passage>
+            <clashobjects>
+              <clashobject taille_m="3.43 x 5.45 x 0.30">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>701</value>
+                </objectattribute>
+                <layer>RDC</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_CVC_R25.rvt : 5 : emplacement &lt;Non partagé&gt;</node>
+                  <node>RDC</node>
+                  <node>Gaine</node>
+                  <node>Gaine rectangulaire</node>
+                  <node>Acier galva</node>
+                  <node>Gaine rectangulaire</node>
+                  <node>AN</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="7.03 x 4.17 x 3.00">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>501</value>
+                </objectattribute>
+                <layer>Niv 0</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_STR_R12.rvt : 4 : emplacement &lt;Non partagé&gt;</node>
+                  <node>Niv 0</node>
+                  <node>Murs</node>
+                  <node>Mur de base</node>
+                  <node>Voile BA 20</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+          <clashresult name="Conflit2" status="new" distance="-0.1000">
+            <clashpoint>
+              <pos3f x="1010.7226" y="-473.7516" z="50.6000" />
+            </clashpoint>
+            <gridlocation>1-B : RDC</gridlocation>
+            <passage traverse="non" forme="rectangulaire" largeur_mm="500" hauteur_mm="800">
+              <axe x="1010.7226" y="-473.7516" z="50.6000" />
+            </passage>
+            <clashobjects>
+              <clashobject taille_m="0.98 x 1.20 x 0.80">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>709</value>
+                </objectattribute>
+                <layer>RDC</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_CVC_R25.rvt : 5 : emplacement &lt;Non partagé&gt;</node>
+                  <node>RDC</node>
+                  <node>Équipement de génie climatique</node>
+                  <node>Réservoir</node>
+                  <node>500 L</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="7.03 x 4.17 x 3.00">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>501</value>
+                </objectattribute>
+                <layer>Niv 0</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_STR_R12.rvt : 4 : emplacement &lt;Non partagé&gt;</node>
+                  <node>Niv 0</node>
+                  <node>Murs</node>
+                  <node>Mur de base</node>
+                  <node>Voile BA 20</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+          <clashresult name="Conflit3" status="new" distance="-0.1000">
+            <clashpoint>
+              <pos3f x="1009.3891" y="-470.9419" z="52.7000" />
+            </clashpoint>
+            <gridlocation>2-B : RDC</gridlocation>
+            <passage traverse="oui" forme="rond" largeur_mm="100" hauteur_mm="100">
+              <axe x="1009.3891" y="-470.9419" z="52.7000" />
+            </passage>
+            <clashobjects>
+              <clashobject taille_m="1.09 x 1.78 x 0.10">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>702</value>
+                </objectattribute>
+                <layer>RDC</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_CVC_R25.rvt : 5 : emplacement &lt;Non partagé&gt;</node>
+                  <node>RDC</node>
+                  <node>Canalisation</node>
+                  <node>Canalisation</node>
+                  <node>Acier T10</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="7.08 x 4.26 x 0.60">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>503</value>
+                </objectattribute>
+                <layer>Niv 0</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_STR_R12.rvt : 4 : emplacement &lt;Non partagé&gt;</node>
+                  <node>Niv 0</node>
+                  <node>Ossature</node>
+                  <node>Béton - Poutre rectangulaire</node>
+                  <node>30x60</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+          <clashresult name="Conflit4" status="new" distance="-0.1000">
+            <clashpoint>
+              <pos3f x="1012.6462" y="-472.5833" z="51.5000" />
+            </clashpoint>
+            <gridlocation>1-B : RDC</gridlocation>
+            <passage traverse="oui" forme="rond" largeur_mm="100" hauteur_mm="100">
+              <axe x="1012.6462" y="-472.5833" z="51.5000" />
+            </passage>
+            <clashobjects>
+              <clashobject taille_m="2.59 x 4.38 x 0.10">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>703</value>
+                </objectattribute>
+                <layer>RDC</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_CVC_R25.rvt : 5 : emplacement &lt;Non partagé&gt;</node>
+                  <node>RDC</node>
+                  <node>Canalisation</node>
+                  <node>Canalisation</node>
+                  <node>Acier T10</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="7.03 x 4.17 x 3.00">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>501</value>
+                </objectattribute>
+                <layer>Niv 0</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_STR_R12.rvt : 4 : emplacement &lt;Non partagé&gt;</node>
+                  <node>Niv 0</node>
+                  <node>Murs</node>
+                  <node>Mur de base</node>
+                  <node>Voile BA 20</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+          <clashresult name="Conflit5" status="new" distance="-0.0800">
+            <clashpoint>
+              <pos3f x="1010.3660" y="-478.6340" z="53.1250" />
+            </clashpoint>
+            <gridlocation>1-A : RDC</gridlocation>
+            <passage traverse="oui" forme="rond" largeur_mm="80" hauteur_mm="80">
+              <axe x="1010.3660" y="-478.6340" z="53.1250" />
+            </passage>
+            <clashobjects>
+              <clashobject taille_m="0.08 x 0.08 x 0.60">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>704</value>
+                </objectattribute>
+                <layer>RDC</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_CVC_R25.rvt : 5 : emplacement &lt;Non partagé&gt;</node>
+                  <node>RDC</node>
+                  <node>Canalisation</node>
+                  <node>Canalisation</node>
+                  <node>Acier T10</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="11.93 x 12.66 x 0.25">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>502</value>
+                </objectattribute>
+                <layer>Niv 0</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_STR_R12.rvt : 4 : emplacement &lt;Non partagé&gt;</node>
+                  <node>Niv 0</node>
+                  <node>Sols</node>
+                  <node>Sol</node>
+                  <node>Dalle 25</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+          <clashresult name="Conflit6" status="new" distance="-0.0300">
+            <clashpoint>
+              <pos3f x="1013.6429" y="-471.9097" z="50.7000" />
+            </clashpoint>
+            <gridlocation>1-B : RDC</gridlocation>
+            <passage traverse="non" forme="rectangulaire" largeur_mm="400" hauteur_mm="400">
+              <axe x="1013.6429" y="-471.9097" z="50.7000" />
+            </passage>
+            <clashobjects>
+              <clashobject taille_m="1.35 x 1.93 x 0.40">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>705</value>
+                </objectattribute>
+                <layer>RDC</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_CVC_R25.rvt : 5 : emplacement &lt;Non partagé&gt;</node>
+                  <node>RDC</node>
+                  <node>Gaine</node>
+                  <node>Gaine rectangulaire</node>
+                  <node>Acier galva</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="7.03 x 4.17 x 3.00">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>501</value>
+                </objectattribute>
+                <layer>Niv 0</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_STR_R12.rvt : 4 : emplacement &lt;Non partagé&gt;</node>
+                  <node>Niv 0</node>
+                  <node>Murs</node>
+                  <node>Mur de base</node>
+                  <node>Voile BA 20</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+        </clashresults>
+      </clashtest>
+    </clashtests>
+  </batchtest>
+  <trous>{"format":"trous-revit","version":1,"maquette":"PRJ_STR_R12","revit":"2024","date":"2026-12-30","reperes":{"synthese":[[1010,-480,50],[0.866025404,0.5,0],[-0.5,0.866025404,0]]},"parois":{
+"501":{"categorie":"Murs","type":"","niveau":"Niv 0","bords":[[[0,5,0],[8,5,0],[8,5,3],[0,5,3]]],"trous":[]},
+"502":{"categorie":"Sols","type":"","niveau":"Niv 0","bords":[[[0,0,3],[8,0,3],[8,10,3],[0,10,3]]],"trous":[]}
+},"reservations":[
+{"id":"590","famille":"RSV_RECT","type":"","niveau":"","forme":"rectangulaire","largeur_mm":400,"hauteur_mm":400,"centre":[6,5.1,1.5],"axes":[[0.2,0,0],[0,0.2,0],[0,0,0.2]],"cases":[],"percee":false,"paroi":"501"}
+]}</trous>
+</exchange>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regroupe, trie et compare les clashs d'un rapport XML Navisworks (Clash Detective).
+"""Regroupe, trie et compare les clashs d'un rapport XML de Navisworks (Clash Detective) ou du plugin Revit.
 
 Exemple :
     python tri_clash.py rapport.xml --precedent suivi-clash.xlsx --trous trous-PRJ_STR.json --sortie dossier/
@@ -55,11 +55,11 @@ CATEGORIES = {
                    "duct insulation", "pipe insulation"],
     "equipement": ["installations electriques", "electrical fixtures", "dispositifs de communication",
                    "dispositifs de donnees", "dispositifs d'alarme incendie", "dispositifs d'eclairage",
-                   "dispositifs de securite", "equipement de genie climatique", "bouches d'aeration", "appareils sanitaires",
+                   "dispositifs de securite", "appareils de communication", "equipement de genie climatique", "bouches d'aeration", "tableaux/baies", "appareils sanitaires",
                    "equipement electrique", "luminaires", "mechanical equipment", "air terminals",
                    "plumbing fixtures", "electrical equipment", "lighting fixtures"],
     "porteur": ["ossature", "poteaux porteurs", "poteaux", "fondations", "poutres", "structural framing",
-                "structural columns", "structural foundations"],
+                "structural columns", "structural foundations", "connexions structurelles", "structural connections"],
     "paroi": ["murs", "sols", "toits", "walls", "floors", "roofs"],
     "plafond": ["plafonds", "faux plafonds", "ceilings"],
     "second_oeuvre": ["portes", "fenetres", "escaliers", "garde-corps", "panneaux de murs-rideaux",
@@ -111,6 +111,8 @@ class Element:
     calque: str = ""
     lot: str = LOT_INCONNU
     famille: str = "autre"
+    categorie: str = ""             # catégorie Revit, sans accents
+    taille: tuple | None = None     # boîte de l'objet en mètres, seulement avec le plugin Revit
 
     @property
     def cle(self):
@@ -136,6 +138,7 @@ class Clash:
     hote: "Clash | None" = field(default=None, repr=False)  # pour un isolant : le clash de sa gaine ou de son tuyau
     trou: str = ""          # ce que la maquette Revit montre à cet endroit de la paroi (voir comparer_trous)
     trou_detail: str = ""
+    passage: dict | None = field(default=None, repr=False)  # seulement avec le plugin Revit : section et axe du réseau dans la paroi
 
     @property
     def cle(self):
@@ -147,12 +150,26 @@ class Clash:
 
 
 @dataclass
+class Origine:
+    """D'où vient le rapport. Celui du plugin Revit « Détecter les clashs » dit aussi quelle zone a été contrôlée."""
+    revit: bool = False
+    bas: float = -math.inf
+    haut: float = math.inf
+    contour: list = field(default_factory=list)  # vu de dessus ; vide si la zone n'est limitée qu'en hauteur
+    trous: list = field(default_factory=list)    # listes au format de lire_trous
+
+    def contient(self, p):
+        return self.bas <= p[2] <= self.haut and (not self.contour or distance_contour([p[0], p[1], 0.0], self.contour) <= 0)
+
+
+@dataclass
 class Sujet:
     clashs: list
     numero: str = ""
     etat: str = NOUVEAU
     suivi: dict = field(default_factory=dict)
     avant: dict = field(default_factory=dict)
+    a_part: str = ""        # lot mis dans un onglet à part (réglage a_part)
 
     @property
     def tri(self):
@@ -329,7 +346,10 @@ def lire_element(noeud, regles, candidats=()):
     if simplifier(nom) in NOMS_VIDES:
         nom = utiles[-1] if utiles else ""
     e = Element(id=identifiant, nom=nom, fichier=fichiers[-1] if fichiers else "", chemin=chemin, calque=calque,
-                famille=trouver_famille(utiles + [nom]))
+                famille=trouver_famille(utiles + [nom]), categorie=simplifier(dans_maquette[0]) if dans_maquette else "")
+    e.famille = next((f for f, mots in regles.get("types", {}).items() if any(contient_mot(nom, m) for m in mots)), e.famille)
+    taille = [_nombre(v) for v in noeud.get("taille_m", "").split(" x ")]
+    e.taille = tuple(taille) if len(taille) == 3 and None not in taille else None
     e.lot = attribuer_lot(e, [nom, *utiles], regles, list(candidats))
     # Sans catégorie, un élément d'un lot technique reste au moins un réseau.
     if e.famille == "autre" and set(e.lot.split(" ou ")) <= set(regles.get("reglages", {}).get("reseaux", [])):
@@ -338,7 +358,7 @@ def lire_element(noeud, regles, candidats=()):
 
 
 def lire_rapport(chemin, regles):
-    """Renvoie (clashs, noms des tests, alertes)."""
+    """Renvoie (clashs, noms des tests, alertes, origine)."""
     try:
         racine = ET.parse(chemin).getroot()
     except ET.ParseError as e:
@@ -354,6 +374,7 @@ def lire_rapport(chemin, regles):
     if unite not in METRES:
         alertes.append(f"Unité du rapport inconnue ({unite or 'absente'}) : mètres supposés.")
     echelle = METRES.get(unite, 1.0)
+    origine = lire_origine(racine, echelle)
     clashs, incomplets, sans_detail, replies = [], 0, 0, 0
 
     def lire_resultat(noeud, test, groupe):
@@ -377,7 +398,8 @@ def lire_rapport(chemin, regles):
             nom=noeud.get("name", ""), guid=noeud.get("guid", ""), statut=(noeud.get("status") or "").lower(),
             distance_mm=None if distance is None else distance * echelle * 1000,
             point=None if None in xyz else tuple(v * echelle for v in xyz),
-            repere=repere.strip(), niveau=niveau.strip(), groupe=groupe, a=objets[0], b=objets[1]))
+            repere=repere.strip(), niveau=niveau.strip(), groupe=groupe, a=objets[0], b=objets[1],
+            passage=lire_passage(noeud.find("passage"), echelle)))
 
     def parcourir(noeud, test, groupe=""):
         nonlocal sans_detail, replies
@@ -440,7 +462,28 @@ def lire_rapport(chemin, regles):
     jeux = {t: {n.strip() for loc in t.iter("locator") for n in (loc.text or "").split(";") if n.strip()} for t in tests}
     vus = set().union(*(j for t, j in jeux.items() if t.find(".//clashobjects") is not None))
     muets = sorted({n.rsplit("/", 1)[-1] for j in jeux.values() for n in j - vus}) if vus else []
-    if muets:
+    if origine.revit:
+        # Le plugin dit combien d'objets il a lus : 0 clash n'est suspect que si la maquette est vide à cet endroit.
+        vides = sorted({n.rsplit("/", 1)[-1] for t in tests for cote in ("left", "right") if t.find(cote) is not None
+                        and t.find(cote).get("elements") == "0" for n in [t.findtext(f"{cote}/clashselection/locator") or ""]})
+        if vides:
+            alertes.append(f"Aucun objet dans la zone contrôlée pour : {', '.join(vides)}. Leurs 0 clash ne prouvent rien : vérifie le "
+                           "niveau choisi et que la maquette est bien à sa place.")
+        sans_forme = [(n.text or "sans catégorie", int(n.get("nombre", 0))) for n in racine.iter("sans_forme")]
+        if sans_forme:
+            alertes.append(f"{sum(n for _, n in sans_forme)} objet(s) sans volume dans Revit, donc non contrôlés : "
+                           + ", ".join(f"{nom} ({n})" for nom, n in sans_forme[:6]) + ("…" if len(sans_forme) > 6 else "") + ".")
+        # Un volume qui n'est pas de la matière (lumière, zone de dégagement) touche tout ce qui l'entoure.
+        appareils = Counter(e.nom for c in clashs for e in (c.a, c.b) if e.famille == "equipement")
+        for nom, n in appareils.items():
+            if n >= 50 and n * 5 >= len(clashs):
+                ids = {e.id for c in clashs for e in (c.a, c.b) if e.nom == nom}
+                alertes.append(f"« {nom} » cause {n} clashs sur {len(clashs)}, pour {len(ids)} appareil(s) : sa famille contient sans doute un "
+                               f"volume qui n'est pas de la matière, comme la lumière d'un luminaire. Regarde l'ID {min(ids)} avant de t'y fier.")
+        demolis = racine.find("demolis")
+        if demolis is not None:
+            alertes.append(f"{demolis.get('nombre')} objet(s) marqués démolis dans Revit, non contrôlés.")
+    elif muets:
         alertes.append(f"Aucun clash dans aucun test pour : {', '.join(muets)}. Vérifie dans Navisworks que ce jeu contient bien "
                        "des éléments.")
     autres = Counter(e.nom for e in elements if e.famille == "autre"
@@ -448,7 +491,32 @@ def lire_rapport(chemin, regles):
     if autres:
         alertes.append(f"{sum(autres.values())} élément(s) de nature non reconnue, dont : "
                        + ", ".join(n or "(sans nom)" for n, _ in autres.most_common(5)))
-    return clashs, {t.get("name", "") for t in tests}, alertes
+    return clashs, {t.get("name", "") for t in tests}, alertes, origine
+
+
+def lire_origine(racine, echelle):
+    if racine.get("source") != "plugin-revit":
+        return Origine()
+    origine = Origine(revit=True)
+    zone = racine.find("zone")
+    if zone is not None:
+        origine.bas, origine.haut = _nombre(zone.get("bas")) * echelle, _nombre(zone.get("haut")) * echelle
+        origine.contour = [[_nombre(p.get("x")) * echelle, _nombre(p.get("y")) * echelle, 0.0] for p in zone.iter("point")]
+    origine.trous = [json.loads(t.text) for t in racine.findall("trous")]
+    return origine
+
+
+def lire_passage(noeud, echelle):
+    if noeud is None:
+        return None
+    axe = noeud.find("axe")
+    rond, largeur, hauteur = noeud.get("forme") == "rond", noeud.get("largeur_mm"), noeud.get("hauteur_mm")
+    traverse = noeud.get("traverse")
+    petit, grand = sorted((float(largeur), float(hauteur)))
+    if traverse == "oui" and grand >= 1000 and grand >= 8 * petit:
+        traverse = "le long"  # une bande longue et mince : le réseau est couché dans l'épaisseur, il ne la perce pas
+    return {"traverse": traverse, "section": f"Ø{largeur}" if rond else f"{largeur} x {hauteur}",
+            "axe": tuple(round(_nombre(axe.get(k)) * echelle, 3) for k in "xyz")}
 
 
 # --------------------------------------------------------------------------- tri
@@ -460,12 +528,16 @@ def charger_regles(chemin):
         raise SystemExit(f"Règles illisibles ({chemin}) : {e}")
     declares = set(regles.get("lots", {}))
     cites = {"reglages.reseaux": regles.get("reglages", {}).get("reseaux", []),
+             "reglages.a_part": regles.get("reglages", {}).get("a_part", []),
              "familles": [x for v in regles.get("familles", {}).values() for x in v]}
     for endroit, noms in cites.items():
         if set(noms) - declares:
             raise SystemExit(f"Règles, {endroit} : lot absent de [lots] : {', '.join(sorted(set(noms) - declares))}.")
-    connues = {"nom", "tri", "entre", "enfoncement_sous_mm", "isolant_seul", "mots", "sauf_mots", "test"}
-    inconnues = set(regles) - {"reglages", "lots", "niveaux", "familles", "regles"}
+    connues = {"nom", "tri", "entre", "enfoncement_sous_mm", "isolant_seul", "traverse", "mots", "sauf_mots", "test",
+               "lot", "meme_categorie", "horizontal"}
+    inconnues = set(regles) - {"reglages", "lots", "niveaux", "familles", "types", "regles"}
+    if set(regles.get("types", {})) - FAMILLES:
+        raise SystemExit(f"Règles, types : famille inconnue {', '.join(sorted(set(regles['types']) - FAMILLES))}.")
     if inconnues:
         raise SystemExit(f"Règles : partie inconnue {', '.join(sorted(inconnues))}.")
     for r in regles.get("regles", []):
@@ -474,6 +546,10 @@ def charger_regles(chemin):
             raise SystemExit(f"Règle « {nom} » : tri doit valoir {', '.join(TRIS)}.")
         if set(r) - connues:
             raise SystemExit(f"Règle « {nom} » : champ inconnu {', '.join(sorted(set(r) - connues))}.")
+        if "lot" in r and r["lot"] not in declares:
+            raise SystemExit(f"Règle « {nom} » : lot absent de [lots] : {r['lot']}.")
+        if set(_liste(r.get("traverse", []))) - {"oui", "en partie", "non", "le long"}:
+            raise SystemExit(f"Règle « {nom} » : traverse doit valoir oui, en partie ou non.")
         entre = r.get("entre")
         if entre is not None and (len(entre) != 2 or {f for cote in entre for f in _liste(cote)} - FAMILLES - {"tout"}):
             raise SystemExit(f"Règle « {nom} » : entre doit citer deux familles parmi tout, "
@@ -492,6 +568,12 @@ def _est(element, familles):
                for f in _liste(familles))
 
 
+def _horizontal(element):
+    """Vrai pour un réseau bien plus long que haut. Un coude ou un appareil ne l'est pas."""
+    x, y, z = element.taille
+    return z < max(x, y) / 2
+
+
 def correspond(regle, c, isolant_seul=False):
     if regle.get("isolant_seul") and not isolant_seul:
         return False
@@ -499,13 +581,23 @@ def correspond(regle, c, isolant_seul=False):
         f, g = regle["entre"]
         if not ((_est(c.a, f) and _est(c.b, g)) or (_est(c.a, g) and _est(c.b, f))):
             return False
+    if "traverse" in regle and (c.passage or {}).get("traverse") not in _liste(regle["traverse"]):
+        return False
     if "enfoncement_sous_mm" in regle:
         # Un doublon a une distance nulle et un test de jeu une distance positive : ce ne sont pas des contacts.
         if not c.type_test.startswith("hard") or c.distance_mm is None or c.distance_mm > 0:
             return False
         if -c.distance_mm >= regle["enfoncement_sous_mm"] - 1e-6:
             return False
-    noms = " / ".join([c.a.nom, c.b.nom, *c.a.chemin, *c.b.chemin])
+    cotes = [e for e in (c.a, c.b) if "lot" not in regle or e.lot == regle["lot"]]  # avec « lot », les mots visent l'élément de ce lot
+    if not cotes:
+        return False
+    if regle.get("meme_categorie") and not (c.a.categorie and c.a.categorie == c.b.categorie):
+        return False
+    if "horizontal" in regle and not any(x.taille and _horizontal(x) == regle["horizontal"]
+                                         for x in (c.a, c.b) if x.famille in RESEAUX):
+        return False
+    noms = " / ".join(x for e in cotes for x in (e.nom, *e.chemin, e.id))
     if "mots" in regle and not any(contient_mot(noms, m) for m in regle["mots"]):
         return False
     if "sauf_mots" in regle and any(contient_mot(noms, m) for m in regle["sauf_mots"]):
@@ -655,7 +747,13 @@ def etat_du_trou(point, enfoncement_m, paroi):
     return TROU_ABSENT, ""
 
 
-def comparer_trous(clashs, listes):
+def _plus_grand(section, trou):
+    """Vrai si le réseau (« Ø218 », « 570 x 470 ») ne tient pas dans le trou (« trou Ø200 mm »)."""
+    a, b = (sorted(map(float, re.findall(r"\d+", texte or "")[:2])) for texte in (str(section or ""), trou))
+    return bool(a and b) and (a[0] > b[0] or a[-1] > b[-1])
+
+
+def comparer_trous(clashs, listes, revit=False):
     """Note pour chaque clash avec une paroi si un trou existe dans Revit. Ne change pas le tri. Renvoie des alertes."""
     alertes, traites = [], set()
     # Un radier est un porteur et figure dans la liste ; une poutre, non : elle n'est pas comparée.
@@ -703,6 +801,14 @@ def comparer_trous(clashs, listes):
                                 "trous": [{**t, "contour": placer(t["contour"], repere)} for t in paroi["trous"]]}
             enfoncement = max(0.0, -(c.distance_mm or 0) / 1000)
             c.trou, c.trou_detail = etat_du_trou(c.point, enfoncement, places[y.id])
+            if revit and c.trou == TROU_PRESENT and "un seul côté" in c.trou_detail and (c.passage or {}).get("traverse") == "oui":
+                # Le réseau traverse quand même de la matière. Petit, c'est un trou borgne. Grand, c'est la jonction avec un autre mur.
+                petit = max((float(v) for v in re.findall(r"\d+", c.trou_detail)), default=0) <= 1000
+                c.trou, c.trou_detail = (TROU_FAUX, c.trou_detail) if petit else (TROU_ABSENT, "")
+            elif revit and c.trou == TROU_PRESENT and _plus_grand((c.passage or {}).get("section"), c.trou_detail):
+                c.trou = TROU_FAUX
+            elif revit and c.trou == TROU_PRESENT and (c.passage or {}).get("traverse") != "oui":
+                c.trou = TROU_FAUX  # le plugin lit la paroi avec ses trous : s'il voit un contact dans un trou, c'est que le réseau en touche le bord
             c.trou, c.trou_detail = etat_reservation(c.point, enfoncement, c.trou, posees) or (c.trou, c.trou_detail)
             traites.add(id(c))
         fichiers = Counter(y.fichier for c, y, _ in lus if id(c) in traites and y.fichier)
@@ -723,7 +829,9 @@ def comparer_trous(clashs, listes):
             alertes.append(f"Le rapport utilise {', '.join(autres)}, mais les trous viennent de {maquette}. Si l'indice est plus "
                            "récent, les trous sont à jour et les clashs ne le sont pas : recharge la maquette dans Navisworks.")
         presents = sum(c.trou == TROU_PRESENT for c, _, _ in lus)
-        if presents:
+        if presents and revit:
+            alertes.append(f"{presents} clash(s) tombe(nt) dans un trou qui existe : regarde-les dans la maquette, le plugin a pu se tromper.")
+        elif presents:
             alertes.append(f"{presents} clash(s) tombe(nt) dans un trou qui existe dans Revit : la maquette chargée dans "
                            "Navisworks est sans doute plus ancienne.")
     return alertes
@@ -807,7 +915,10 @@ def regrouper(clashs, reglages):
     for i, c in enumerate(clashs):
         paquets[racine(i)].append(c)
     sujets = [Sujet(clashs=p) for p in paquets.values()]
-    sujets.sort(key=lambda s: (TRIS.index(s.tri), -(s.penetration_mm or 0), -len(s.clashs), s.lots, s.titre))
+    for s in sujets:
+        # Un voile et son doublage font un seul trou : ce sujet reste avec la structure.
+        s.a_part = next((lot for lot in reglages.get("a_part", ()) if all(lot in (c.a.lot, c.b.lot) for c in s.clashs)), "")
+    sujets.sort(key=lambda s: (s.a_part, TRIS.index(s.tri), -(s.penetration_mm or 0), -len(s.clashs), s.lots, s.titre))
     return sujets
 
 
@@ -859,8 +970,9 @@ def lire_suivi(chemin):
         entete = next(rangs, ())
         return [dict(zip(entete, r)) for r in rangs if any(v is not None for v in r)]
 
+    a_part = [nom for nom in classeur.sheetnames if nom.startswith("Sujets ")]
     anciens = {l["N°"]: Ancien(l["N°"], l, sorti=onglet == "Sortis")
-               for onglet in ("Sortis", "Non recontrôlés", "Sujets") for l in lignes(onglet) if l.get("N°")}
+               for onglet in ("Sortis", "Non recontrôlés", *a_part, "Sujets") for l in lignes(onglet) if l.get("N°")}
     for l in lignes("Détail") + lignes("Mémoire"):
         if l.get("N°") in anciens:
             point = tuple(l.get(k) for k in ("X (m)", "Y (m)", "Z (m)"))
@@ -874,13 +986,18 @@ def _rang(numero):
     return int(chiffres.group()) if chiffres else 0
 
 
-def comparer(sujets, anciens, tests, resolus=frozenset()):
+def sans_ordre(test):
+    """« PLB vs ELE » et « ELE vs PLB » sont le même test."""
+    return " vs ".join(sorted(test.split(" vs ")))
+
+
+def comparer(sujets, anciens, tests, resolus=frozenset(), origine=Origine()):
     """Fixe l'état et le numéro de chaque sujet, et dit ce que deviennent les anciens. Renvoie un Bilan.
 
     tests : noms des tests du nouveau rapport. resolus : clés et GUID des clashs que Navisworks dit résolus.
     """
     bilan = Bilan()
-    par_cle, par_guid, par_paire = defaultdict(list), defaultdict(list), defaultdict(list)
+    par_cle, par_guid, par_paire, par_element = (defaultdict(list) for _ in range(4))
     # Un test renommé ou découpé (« CVC vs PLB ELE » devient « CVC vs PLB » et « CVC vs ELE ») garde son suivi :
     # si l'ancien test n'est plus dans le rapport, la même paire d'éléments suffit à reconnaître le clash.
     paire = lambda test, cle: cle.removeprefix(f"{test} | ") if cle else ""
@@ -893,6 +1010,8 @@ def comparer(sujets, anciens, tests, resolus=frozenset()):
                 par_guid[guid].append(piste)
             if cle and test not in tests:
                 par_paire[paire(test, cle)].append(piste)
+            for i in set(paire(test, cle).split(" | ")) if cle and point and origine.revit else ():
+                par_element[test if test in tests else "", i].append(piste)
     exemplaires = Counter(c.cle for s in sujets for c in s.clashs)
 
     def retrouver(c):
@@ -901,6 +1020,12 @@ def comparer(sujets, anciens, tests, resolus=frozenset()):
         if c.cle and (exemplaires[c.cle] > 1 or len(pistes) > 1):
             # Plusieurs exemplaires sous le même ID : le GUID, sinon l'endroit, dit duquel on parle.
             pistes = [p for p in pistes if c.guid and p[1] == c.guid] or [p for p in pistes if ecart_m(p) <= PORTEE_EXEMPLAIRE_M]
+        if not pistes and c.point and origine.revit:
+            # Navisworks et le plugin ne nomment pas toujours pareil les morceaux d'une famille : un même élément au même endroit suffit,
+            # entre les mêmes lots. La gaine qui touche un voile et celle qui touche un luminaire juste à côté restent deux sujets.
+            lots = {c.a.lot, c.b.lot}
+            pistes = [p for i in (c.a.id, c.b.id) for test in (c.test, "") for p in par_element.get((test, i), ())
+                      if ecart_m(p) <= 1 and set(str(p[0].ligne.get("Lots")).split(" / ")) == lots]
         # Un sujet encore actif l'emporte sur un sujet sorti qui aurait porté le même clash.
         return min(pistes, key=lambda p: (p[0].sorti, ecart_m(p)))[0] if pistes else None
 
@@ -973,8 +1098,8 @@ def comparer(sujets, anciens, tests, resolus=frozenset()):
             bilan.sortis.append(a)
             bilan.alertes.append(f"{a.numero} ({a.ligne.get('Sujet')}, {a.ligne.get('Tri proposé')}) est maintenant "
                                  f"compté dans {s.numero} ({s.tri_final}).")
-        elif not a.traces or not a.tests <= tests:
-            # Un test absent du nouveau rapport ne prouve pas que ses clashs sont réglés.
+        elif not a.traces or not {sans_ordre(x) for x in a.tests} <= {sans_ordre(x) for x in tests} or not all(p and origine.contient(p) for *_, p in a.traces if origine.revit):
+            # Un test absent du nouveau rapport, ou une autre zone, ne prouve pas que ces clashs sont réglés.
             a.ligne = {**a.ligne, "État": NON_CONTROLE}
             bilan.non_controles.append(a)
         else:
@@ -1012,7 +1137,7 @@ def decompte(bilan):
         ("Résolus (confirmés par Navisworks)", etats[RESOLU]),
         ("Absents du rapport (à confirmer)", etats[ABSENT]),
         ("Fusionnés avec un autre sujet", etats[FUSIONNE]),
-        ("Non recontrôlés (test absent)", len(bilan.non_controles))) if n or titre.startswith("Résolus")]
+        ("Non recontrôlés (test absent ou hors de la zone)", len(bilan.non_controles))) if n or titre.startswith("Résolus")]
 
 
 def decompte_trous(sujets):
@@ -1059,6 +1184,28 @@ def ecrire_excel(chemin, sujets, bilan, alertes, source):
         f.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
         return f
 
+    def onglet_sujets(titre, lignes):
+        f = tableau(titre, COLONNES, [ligne_sujet(s) for s in lignes], LARGEURS)
+        f.freeze_panes = "B2"
+        f.column_dimensions[get_column_letter(COLONNES.index("Trou dans Revit") + 1)].hidden = not decompte_trous(lignes)
+        fin = max(len(lignes) + 1, 2)
+        for nom in SUIVI:
+            lettre = get_column_letter(COLONNES.index(nom) + 1)
+            for i in range(2, len(lignes) + 2):
+                f[f"{lettre}{i}"].fill = saisie
+        for nom in ("Tri proposé", "Tri validé"):
+            lettre = get_column_letter(COLONNES.index(nom) + 1)
+            for tri, teinte in teintes.items():
+                f.conditional_formatting.add(f"{lettre}2:{lettre}{fin}", CellIsRule(
+                    operator="equal", formula=[f'"{tri}"'], fill=PatternFill("solid", bgColor=teinte)))
+        liste = DataValidation(type="list", formula1=f'"{",".join(TRIS)}"', allow_blank=True)
+        f.add_data_validation(liste)
+        lettre = get_column_letter(COLONNES.index("Tri validé") + 1)
+        liste.add(f"{lettre}2:{lettre}{fin}")
+
+    principaux = [s for s in sujets if not s.a_part]
+    groupes = sorted({s.a_part for s in sujets if s.a_part})
+
     # Résumé
     r = classeur.active
     r.title = "Résumé"
@@ -1070,10 +1217,15 @@ def ecrire_excel(chemin, sujets, bilan, alertes, source):
     r.append([])
     r.append(["Tri", *ETATS, "Total sujets", "Total clashs"])
     for tri in TRIS:
-        du_tri = [s for s in sujets if s.tri_final == tri]
+        du_tri = [s for s in principaux if s.tri_final == tri]
         r.append([tri, *(sum(s.etat == e for s in du_tri) for e in ETATS),
                   len(du_tri), sum(len(s.clashs) for s in du_tri)])
     r.append(["Total", *(sum(r.cell(l, k).value for l in range(5, 8)) for k in range(2, 8))])
+    for lot in groupes:
+        du_lot = [s for s in sujets if s.a_part == lot]
+        for tri in TRIS:
+            r.append([f"À part, {lot} : {tri.lower()}", *(sum(s.etat == e and s.tri_final == tri for s in du_lot) for e in ETATS),
+                      sum(s.tri_final == tri for s in du_lot), sum(len(s.clashs) for s in du_lot if s.tri_final == tri)])
     for titre, n in decompte(bilan):
         r.append([titre, *[None] * len(ETATS), n])
     r.append([])
@@ -1084,7 +1236,7 @@ def ecrire_excel(chemin, sujets, bilan, alertes, source):
     for paire, n in paires.most_common():
         r.append([paire, n])
     titres = [4, ligne_lots]
-    if trous := decompte_trous(sujets):
+    if trous := decompte_trous(principaux):
         titres.append(r.max_row + 2)
         r.cell(titres[-1], 1, "Réservations : trou dans Revit")
         r.cell(titres[-1], 2, "Sujets")
@@ -1110,23 +1262,8 @@ def ecrire_excel(chemin, sujets, bilan, alertes, source):
             c.alignment = Alignment(horizontal="right", vertical="top")
 
     # Sujets
-    f = tableau("Sujets", COLONNES, [ligne_sujet(s) for s in sujets], LARGEURS)
-    f.freeze_panes = "B2"
-    f.column_dimensions[get_column_letter(COLONNES.index("Trou dans Revit") + 1)].hidden = not trous
-    fin = max(len(sujets) + 1, 2)
-    for nom in SUIVI:
-        lettre = get_column_letter(COLONNES.index(nom) + 1)
-        for i in range(2, len(sujets) + 2):
-            f[f"{lettre}{i}"].fill = saisie
-    for nom in ("Tri proposé", "Tri validé"):
-        lettre = get_column_letter(COLONNES.index(nom) + 1)
-        for tri, teinte in teintes.items():
-            f.conditional_formatting.add(f"{lettre}2:{lettre}{fin}", CellIsRule(
-                operator="equal", formula=[f'"{tri}"'], fill=PatternFill("solid", bgColor=teinte)))
-    liste = DataValidation(type="list", formula1=f'"{",".join(TRIS)}"', allow_blank=True)
-    f.add_data_validation(liste)
-    lettre = get_column_letter(COLONNES.index("Tri validé") + 1)
-    liste.add(f"{lettre}2:{lettre}{fin}")
+    for titre, lignes in [("Sujets", principaux), *((f"Sujets {lot}", [s for s in sujets if s.a_part == lot]) for lot in groupes)]:
+        onglet_sujets(titre, lignes)
 
     sorties = COLONNES + ["Sorti le"]
     tableau("Sortis", sorties, [a.ligne for a in bilan.sortis + bilan.historique], LARGEURS + [12])
@@ -1143,12 +1280,17 @@ def ecrire_excel(chemin, sujets, bilan, alertes, source):
                "Lot 2": c.b.lot, "Élément 2": c.b.nom, "ID 2": c.b.id,
                "Calque 2": c.b.calque, "Fichier 2": c.b.fichier,
                "Trou dans Revit": c.trou or None, "Trou le plus proche": c.trou_detail or None,
+               **({"Traverse": c.passage["traverse"], "Section du réseau (mm)": c.passage["section"],
+                   **dict(zip(("Axe X (m)", "Axe Y (m)", "Axe Z (m)"), c.passage["axe"]))} if c.passage else {}),
                "Clé": c.cle, "GUID": c.guid} for s in sujets for c in s.clashs]
     colonnes = ["N°", "Test", "Clash", "Groupe Navisworks", "Statut Navisworks", "Distance (mm)", "Niveau", "Repère",
                 "X (m)", "Y (m)", "Z (m)", "Lot 1", "Élément 1", "ID 1", "Calque 1", "Fichier 1",
-                "Lot 2", "Élément 2", "ID 2", "Calque 2", "Fichier 2", "Trou dans Revit", "Trou le plus proche",
-                "Clé", "GUID"]
-    tableau("Détail", colonnes, detail, [8, 24, 12, 18, 12, 11, 14, 12, 10, 10, 10, 12, 34, 12, 14, 26, 12, 34, 12, 14, 26, 20, 30, 40, 38])
+                "Lot 2", "Élément 2", "ID 2", "Calque 2", "Fichier 2", "Trou dans Revit", "Trou le plus proche"]
+    largeurs = [8, 24, 12, 18, 12, 11, 14, 12, 10, 10, 10, 12, 34, 12, 14, 26, 12, 34, 12, 14, 26, 20, 30]
+    if any(c.passage for s in sujets for c in s.clashs):
+        colonnes += ["Traverse", "Section du réseau (mm)", "Axe X (m)", "Axe Y (m)", "Axe Z (m)"]
+        largeurs += [10, 14, 10, 10, 10]
+    tableau("Détail", colonnes + ["Clé", "GUID"], detail, largeurs + [40, 38])
     # Onglet masqué : de quoi reconnaître un sujet sorti ou non recontrôlé s'il revient.
     memoire = [{"N°": a.numero, "Test": test, "Clé": cle, "GUID": guid, **dict(zip(("X (m)", "Y (m)", "Z (m)"), point or ()))}
                for a in bilan.sortis + bilan.historique + bilan.non_controles
@@ -1158,7 +1300,7 @@ def ecrire_excel(chemin, sujets, bilan, alertes, source):
     classeur.save(chemin)
 
 
-def ecrire_compte_rendu(chemin, sujets, bilan, source):
+def ecrire_compte_rendu(chemin, sujets, bilan, source, maximum=MAX_LIGNES_WORD):
     from docx import Document
     from docx.enum.section import WD_ORIENT
     from docx.oxml import OxmlElement
@@ -1171,12 +1313,15 @@ def ecrire_compte_rendu(chemin, sujets, bilan, source):
     section.left_margin = section.right_margin = Cm(1.8)
     doc.styles["Normal"].font.name, doc.styles["Normal"].font.size = "Calibri", Pt(10)
     doc.add_heading("Synthèse : compte rendu des clashs", 0)
-    actifs = [s for s in sujets if s.tri_final != IGNORER]
+    actifs = [s for s in sujets if s.tri_final != IGNORER and not s.a_part]
     doc.add_paragraph(f"Projet de compte rendu du {dt.date.today():%d/%m/%Y}, à relire avant diffusion. Rapport : {source}.")
     doc.add_paragraph(
         f"{sum(s.tri_final == ARBITRER for s in actifs)} sujet(s) à arbitrer, "
         f"{sum(s.tri_final == RESERVATION for s in actifs)} réservation(s) à prévoir, "
         f"dont {sum(s.etat == NOUVEAU for s in actifs)} nouveau(x).")
+    for lot in sorted({s.a_part for s in sujets if s.a_part}):
+        n = sum(s.a_part == lot and s.tri_final != IGNORER for s in sujets)
+        doc.add_paragraph(f"Les {n} sujet(s) avec le lot {lot} ne sont pas repris ici : ils sont dans l'onglet « Sujets {lot} » du suivi Excel.")
 
     entetes = ["N°", "Sujet", "Avec", "Niveau", "Repère", "Clashs", "Enfoncement", "État", "Commentaire"]
     largeurs = [1.5, 7.4, 1.8, 2.0, 3.0, 2.2, 2.4, 2.0, 3.8]
@@ -1185,7 +1330,7 @@ def ecrire_compte_rendu(chemin, sujets, bilan, source):
         entetes.insert(rang, "Trou dans Revit")
         largeurs[1], largeurs[-1] = 5.6, 2.6
         largeurs.insert(rang, 3.0)
-    for lot in sorted({l for s in actifs for l in s.lots}):
+    for lot in sorted({l for s in actifs for l in s.lots} - {s.a_part for s in sujets}):
         doc.add_heading(f"Lot {lot}", 1)
         for tri, titre in ((ARBITRER, "À arbitrer"), (RESERVATION, "Réservations à prévoir")):
             du_lot = [s for s in actifs if lot in s.lots and s.tri_final == tri]
@@ -1196,7 +1341,7 @@ def ecrire_compte_rendu(chemin, sujets, bilan, source):
             t.autofit = False
             for colonne, largeur in zip(t.columns, largeurs):
                 colonne.width = Cm(largeur)
-            for s in [None, *du_lot[:MAX_LIGNES_WORD]]:
+            for s in [None, *du_lot[:maximum]]:
                 if s is None:
                     cellules, valeurs = t.rows[0].cells, entetes
                 else:
@@ -1215,15 +1360,15 @@ def ecrire_compte_rendu(chemin, sujets, bilan, source):
                 proprietes.append(OxmlElement("w:cantSplit"))
                 if rang == 0:
                     proprietes.append(OxmlElement("w:tblHeader"))
-            if len(du_lot) > MAX_LIGNES_WORD:
-                doc.add_paragraph(f"Et {len(du_lot) - MAX_LIGNES_WORD} autre(s) sujet(s), à lire dans le suivi Excel.")
+            if len(du_lot) > maximum:
+                doc.add_paragraph(f"Et {len(du_lot) - maximum} autre(s) sujet(s), moins enfoncé(s), à lire dans le suivi Excel.")
     ecartes = [s for s in sujets if s.etat == RECLASSE and s.tri_final == IGNORER]
     for titre, lignes in (
             ("Résolus, confirmés par Navisworks", [a.ligne for a in bilan.sortis if a.ligne["État"] == RESOLU]),
             ("Absents du rapport, à confirmer", [a.ligne for a in bilan.sortis if a.ligne["État"] == ABSENT]),
             ("Regroupés avec un autre sujet", [a.ligne for a in bilan.sortis if a.ligne["État"].startswith(FUSIONNE)]),
             ("Écartés par les règles depuis la dernière fois", [ligne_sujet(s) for s in ecartes]),
-            ("Non recontrôlés, test absent du rapport", [a.ligne for a in bilan.non_controles])):
+            ("Non recontrôlés, test absent du rapport ou hors de la zone", [a.ligne for a in bilan.non_controles])):
         if lignes:
             doc.add_heading(titre, 1)
             for l in lignes[:MAX_LIGNES_WORD]:
@@ -1238,13 +1383,16 @@ def ecrire_compte_rendu(chemin, sujets, bilan, source):
 
 def analyser(rapport, regles, precedent=None, trous=()):
     """Chaîne complète. Renvoie (sujets, bilan, alertes)."""
-    clashs, tests, alertes = lire_rapport(rapport, regles)
+    clashs, tests, alertes, origine = lire_rapport(rapport, regles)
     # Un clash marqué « résolu » dans Navisworks n'est plus à traiter.
     actifs = [c for c in clashs if c.statut != "resolved"]
     exemplaires = Counter(c.cle for c in clashs)
     resolus = {x for c in clashs if c.statut == "resolved" for x in (exemplaires[c.cle] == 1 and c.cle, c.guid) if x}
     trier(actifs, regles)
-    alertes = comparer_trous(actifs, [lire_trous(t) for t in trous]) + alertes
+    # Le rapport du plugin contient déjà les trous des parois touchées, dans leur état du jour.
+    fournis = {t["maquette"] for t in origine.trous}
+    listes = origine.trous + [t for t in map(lire_trous, trous) if t["maquette"] not in fournis]
+    alertes = comparer_trous(actifs, listes, origine.revit) + alertes
     sujets = regrouper(actifs, regles.get("reglages", {}))
     anciens = []
     if precedent:
@@ -1252,16 +1400,16 @@ def analyser(rapport, regles, precedent=None, trous=()):
             anciens = anciens_depuis_sujets(analyser(precedent, regles)[0])
         else:
             anciens = lire_suivi(precedent)
-    if not trous and any(a.ligne.get("Trou dans Revit") for a in anciens):
+    if not listes and any(a.ligne.get("Trou dans Revit") for a in anciens):
         alertes.append("Le suivi précédent comparait les clashs aux trous de Revit, pas celui-ci : redonne la liste des trous.")
-    bilan = comparer(sujets, anciens, tests, resolus)
+    bilan = comparer(sujets, anciens, tests, resolus, origine)
     return sujets, bilan, traversees_ecartees(actifs, regles) + bilan.alertes + alertes
 
 
 def afficher(sujets, bilan, alertes, maximum=30):
     print(f"{sum(len(s.clashs) for s in sujets)} clashs -> {len(sujets)} sujets")
     for tri in TRIS:
-        du_tri = [s for s in sujets if s.tri_final == tri]
+        du_tri = [s for s in sujets if s.tri_final == tri and not s.a_part]
         etats = ", ".join(f"{e} : {n}" for e in ETATS if (n := sum(s.etat == e for s in du_tri)))
         print(f"\n{tri} : {len(du_tri)}" + (f" ({etats})" if etats else ""))
         for s in du_tri[:maximum]:
@@ -1271,7 +1419,11 @@ def afficher(sujets, bilan, alertes, maximum=30):
                   f"{len(s.clashs)} clash(s){evolution} | {s.penetration_mm or '-'} mm | {s.etat} | {s.raison}" + (f" | {s.trou}" if s.trou else ""))
         if len(du_tri) > maximum:
             print(f"  ... et {len(du_tri) - maximum} autres dans l'Excel")
-    if trous := decompte_trous(sujets):
+    for lot in sorted({s.a_part for s in sujets if s.a_part}):
+        print(f"\nÀ part, avec {lot} : " + ", ".join(f"{t.lower()} : {sum(s.a_part == lot and s.tri_final == t for s in sujets)}" for t in TRIS))
+        for raison, n in Counter(s.raison for s in sujets if s.a_part == lot).most_common():
+            print(f"  {n} | {raison}")
+    if trous := decompte_trous([s for s in sujets if not s.a_part]):
         print("\nRéservations, trou dans Revit : " + ", ".join(f"{e.lower()} : {n}" for e, n in trous))
     print()
     for titre, n in decompte(bilan):
@@ -1287,8 +1439,8 @@ def afficher(sujets, bilan, alertes, maximum=30):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="Regroupe, trie et compare les clashs d'un rapport XML Navisworks.")
-    p.add_argument("rapport", type=Path, help="rapport XML du Clash Detective")
+    p = argparse.ArgumentParser(description="Regroupe, trie et compare les clashs d'un rapport XML de Navisworks ou du plugin Revit.")
+    p.add_argument("rapport", type=Path, help="rapport XML du Clash Detective, ou du plugin Revit « Détecter les clashs »")
     p.add_argument("--precedent", type=Path, help="suivi-clash.xlsx (conseillé) ou rapport XML de la fois précédente")
     p.add_argument("--regles", type=Path, default=REGLES_PAR_DEFAUT, help="fichier de règles .toml")
     p.add_argument("--trous", type=Path, nargs="+", default=[],
@@ -1302,10 +1454,11 @@ def main(argv=None):
     if o.precedent and excel.exists() and excel.resolve() == o.precedent.resolve():
         raise SystemExit("Le résultat écraserait le suivi précédent. Choisis un autre dossier avec --sortie.")
 
-    sujets, bilan, alertes = analyser(o.rapport, charger_regles(o.regles), o.precedent, o.trous)
+    regles = charger_regles(o.regles)
+    sujets, bilan, alertes = analyser(o.rapport, regles, o.precedent, o.trous)
     o.sortie.mkdir(parents=True, exist_ok=True)
     ecrire_excel(excel, sujets, bilan, alertes, o.rapport.name)
-    ecrire_compte_rendu(cr, sujets, bilan, o.rapport.name)
+    ecrire_compte_rendu(cr, sujets, bilan, o.rapport.name, regles.get("reglages", {}).get("lignes_compte_rendu", MAX_LIGNES_WORD))
     afficher(sujets, bilan, alertes)
     print(f"\nÉcrit : {excel}\n        {cr}")
 
