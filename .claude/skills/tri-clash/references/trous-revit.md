@@ -5,8 +5,9 @@ chaque clash avec un mur ou une dalle, si un trou existe à cet endroit. Il lit 
 le nom contient « réservation », « RSV » ou « percement ») et dit s'ils percent vraiment la paroi. Il ne modifie rien dans Revit : sa commande est
 déclarée en lecture seule.
 
-Le plugin prêt à installer est `plugin-synthese-revit.zip`, pour Revit 2023, 2024 et 2025. Il contient deux boutons :
-**Lister les trous**, décrit ici, et **Détecter les clashs** (`clashs-revit.md`), dont le rapport contient déjà les trous. Il n'est pas dans ce skill, car
+Le plugin prêt à installer est `plugin-synthese-revit.zip`, pour Revit 2023, 2024 et 2025. Il contient quatre boutons :
+**Lister les trous**, décrit ici, **Détecter les clashs** (`clashs-revit.md`), dont le rapport contient déjà les trous, **Afficher les clashs**
+et **Retirer les repères** (`afficher-revit.md`). Il n'est pas dans ce skill, car
 Claude refuse d'importer un skill qui contient un zip. Il est dans le dépôt GitHub `bimstandards`, dossier `.claude/plugin-revit/`. Si
 tu n'y as pas accès, demande le fichier à la personne : elle l'a peut-être déjà installé. La lecture des trous et
 des objets de réservation a tourné sur une vraie maquette dans Revit 2023, pas encore dans 2024 et 2025. Au premier usage chez
@@ -71,9 +72,11 @@ de l'architecture ne sont pas lus, sauf en lançant aussi le plugin dans la maqu
 
 ## Modifier le plugin
 
-Le code C# est dans le dépôt GitHub `bimstandards`, dossier `.claude/plugin-revit/`. Il faut le SDK .NET 8 de Microsoft. Après un changement :
+Le code C# est dans le dépôt GitHub `bimstandards`, dossier `.claude/plugin-revit/`. Il faut le SDK .NET 8 de Microsoft.
+Seul `Marques.cs` écrit dans la maquette : garde les autres en lecture seule. Après un changement :
 
 1. `dotnet run -c Release` dans `essais-collision/` : vérifie le calcul des conflits sur des formes connues. Puis `dotnet run` dans
-   `essais/` : fait tourner le reste sur une fausse maquette, sans Revit.
-2. Refais les deux exemples de `tests/` (commande en tête de `tests/test_plugin.py`), puis lance `python -m pytest tests`.
+   `essais/` : fait tourner le reste sur une fausse maquette, sans Revit. Avec un quatrième argument, il relit un vrai `suivi-clash.xlsx`.
+   Les fenêtres et les repères ne s'essaient que dans Revit.
+2. Refais les trois exemples de `tests/` (commande en tête de `tests/test_plugin.py`), puis lance `python -m pytest tests`.
 3. `emballer.sh` : compile les trois versions et remplace le zip.

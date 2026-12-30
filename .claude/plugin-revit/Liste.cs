@@ -154,7 +154,7 @@ namespace SyntheseTrous
                 etat.Text = reseaux.Count == 0 ? "Aucun réseau de cette maquette à cet endroit : il est dans un lien, ou déjà déplacé ou supprimé."
                     : $"Sélectionné : {string.Join(", ", reseaux.Select(e => $"{e.Category?.Name} {Lecture.Numero(e.Id)}"))}.";
             }
-            catch (Autodesk.Revit.Exceptions.ApplicationException e)
+            catch (Exception e) // une erreur ici ne doit jamais remonter dans Revit
             {
                 etat.Text = "Revit a refusé : " + e.Message;
             }

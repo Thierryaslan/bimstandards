@@ -94,7 +94,8 @@ namespace SyntheseTrous
             static ConnectorManager? Connecteurs(Element e) => e is MEPCurve c ? c.ConnectorManager : (e as FamilyInstance)?.MEPModel?.ConnectorManager;
             var (a, b) = (Hote(x), Hote(y));
             if (Racine(a).Id == Racine(b).Id) return true;
-            return Connecteurs(a) is { } raccords && raccords.Connectors.Cast<Connector>().Any(c => c.AllRefs.Cast<Connector>().Any(r => r.Owner?.Id == b.Id));
+            try { return Connecteurs(a) is { } raccords && raccords.Connectors.Cast<Connector>().Any(c => c.AllRefs.Cast<Connector>().Any(r => r.Owner?.Id == b.Id)); }
+            catch (Autodesk.Revit.Exceptions.ApplicationException) { return false; } // raccord illisible : mieux vaut un clash de trop qu'une détection arrêtée
         }
     }
 }

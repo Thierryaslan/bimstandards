@@ -14,13 +14,15 @@ plugin lit les planchers du bas et du haut du niveau, qu'une maquette Navisworks
 
 ## Lancer
 
-1. Ouvre la **maquette de synthèse**, celle où les lots sont en lien. Recharge les liens (Gérer > Gérer les liens).
+1. Ouvre la **maquette de synthèse**. Recharge les liens (Gérer > Gérer les liens). Si les réseaux y sont copiés au lieu d'être en lien,
+   la fenêtre permet de séparer leurs lots : vois `afficher-revit.md`.
 2. Clique sur **Détecter les clashs**. Coche les réseaux à contrôler, puis les maquettes avec lesquelles les comparer. Écris le nom
    court de chaque lot. Les choix sont retenus, même quand une maquette change d'indice.
 3. Choisis le niveau bas et le niveau haut. Pour aller plus vite, ouvre avant une vue 3D avec une zone de coupe, et coche la case.
 4. Revit est occupé pendant le calcul. Une fenêtre montre l'avancement et permet d'annuler.
 5. Le fichier `clashs-<niveau>-<date>.xml` se donne à tri-clash avec le dernier suivi. Il contient aussi les trous et les réservations
    des parois touchées : pas besoin de `--trous`.
+6. Pour voir les clashs triés dans Revit et corriger les réseaux : `afficher-revit.md`.
 
 Garde les noms de lots des tests Navisworks (`CVC`, `STR`...) : le test « CVC vs STR » porte alors le même nom, et le suivi continue.
 
@@ -64,6 +66,6 @@ Les dimensions de la réservation restent à fixer par le lot.
 - Une famille peut contenir un autre volume qui n'est pas de la matière (zone de dégagement, débattement de porte). Si un appareil
   cause des dizaines de clashs à lui seul, une alerte le dit : `taille_m` et `sous_categories`, dans le XML, aident à comprendre.
 - Un lien non chargé n'est pas contrôlé. La fenêtre le dit en rouge.
-- Deux objets de la même maquette ne sont pas comparés entre eux.
+- Deux objets d'une maquette en lien ne sont pas comparés entre eux. Dans la maquette ouverte, ils le sont s'ils sont de deux lots différents.
 - Seulement les contacts réels, à partir de 1 mm : pas de test de distance minimale entre deux objets.
 - Le croisement de files le plus proche ne tient compte que des files droites.

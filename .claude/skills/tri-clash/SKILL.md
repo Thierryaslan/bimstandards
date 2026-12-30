@@ -8,7 +8,8 @@ description: >-
   dépose un fichier XML exporté de Navisworks, même sans demander explicitement un « tri ». Sert aussi à modifier les
   règles de tri (« ignore les clashs de moins de 10 mm », « le lot CVC s'appelle GCV chez nous »), et à comparer les
   clashs aux réservations déjà percées dans Revit, avec un plugin Revit qui liste les trous
-  des murs et des dalles, et à détecter les clashs directement dans Revit, sans export ni Navisworks.
+  des murs et des dalles, à détecter les clashs directement dans Revit, sans Navisworks,
+  et à les afficher dans Revit, avec un repère à chaque endroit, pour corriger les réseaux.
 compatibility: Python 3.11 ou plus, avec openpyxl et python-docx
 ---
 
@@ -49,6 +50,8 @@ même façon ; ton rôle est de préparer les entrées, de lire le résultat ave
    écarté coûte bien plus cher sur le chantier qu'un faux clash relu pour rien.
 6. **Présente l'essentiel** : nombre de clashs et de sujets, les sujets à arbitrer les plus lourds avec leur numéro, ce
    qui est nouveau, ce qui a nettement bougé (« Clashs avant »), et ce que tu trouves douteux. Donne les deux fichiers.
+7. **Pour corriger les réseaux**, propose le bouton « Afficher les clashs » du plugin Revit : `references/afficher-revit.md`. Il relit
+   `suivi-clash.xlsx`, « Tri validé » compris.
 
 ## Ce que tu ne décides pas
 

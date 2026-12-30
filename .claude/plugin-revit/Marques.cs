@@ -109,7 +109,8 @@ namespace SyntheseTrous
             var restante = vue == null && Vue(doc) != null;
             using var transaction = new Transaction(doc, "Retirer les repères des clashs");
             transaction.Start();
-            doc.Delete([.. Posees(doc), .. Matieres(doc).Select(m => m.Id), .. vue == null ? [] : new[] { vue.Id }]);
+            List<ElementId> aRetirer = [.. Posees(doc), .. Matieres(doc).Select(m => m.Id), .. vue == null ? [] : new[] { vue.Id }];
+            if (aRetirer.Count > 0) doc.Delete(aRetirer);
             transaction.Commit();
             return !restante;
         }
