@@ -20,16 +20,17 @@ namespace Autodesk.Revit.DB
         OST_ConduitFitting, OST_ElectricalEquipment, OST_ElectricalFixtures, OST_LightingFixtures, OST_LightingDevices, OST_DataDevices, OST_CommunicationDevices,
         OST_FireAlarmDevices, OST_SecurityDevices, OST_NurseCallDevices, OST_TelephoneDevices, OST_FabricationDuctwork, OST_FabricationPipework, OST_FabricationContainment,
         OST_FabricationHangers, OST_SpecialityEquipment, OST_Stairs, OST_StairsRailing, OST_Ramps, OST_Doors, OST_Windows, OST_CurtainWallPanels, OST_CurtainWallMullions,
-        OST_Casework, OST_Furniture, OST_StructConnections, INVALID
+        OST_Casework, OST_Furniture, OST_StructConnections, OST_LightingFixtureSource, INVALID
     }
     public enum BuiltInParameter { RBS_DUCT_SYSTEM_TYPE_PARAM, RBS_PIPING_SYSTEM_TYPE_PARAM }
     public enum ViewDetailLevel { Fine }
     public class Options { public ViewDetailLevel DetailLevel; }
-    public class Category { public string Name = ""; public ElementId Id = new(0); }
+    public class Category { public string Name = ""; public ElementId Id = new(0); public Category? Parent; }
+    public class GraphicsStyle : Element { public Category? GraphicsStyleCategory; }
     public class Curve(params XYZ[] points) { public IList<XYZ> Tessellate() => points; public XYZ GetEndPoint(int i) => points[i]; }
     public class Line(XYZ a, XYZ b) : Curve(a, b) { }
     public class CurveLoop(IEnumerable<Curve> c) : List<Curve>(c) { }
-    public class Face { public double Area; public Mesh? Maille; public Mesh? Triangulate(double detail) => Maille; }
+    public class Face : GeometryObject { public double Area; public Mesh? Maille; public Mesh? Triangulate(double detail) => Maille; }
     public class CylindricalFace : Face { }
     public class PlanarFace : Face
     {
@@ -37,7 +38,7 @@ namespace Autodesk.Revit.DB
         public IList<CurveLoop> Boucles = [];
         public IList<CurveLoop> GetEdgesAsCurveLoops() => Boucles;
     }
-    public class GeometryObject { }
+    public class GeometryObject { public ElementId GraphicsStyleId = new(-1); }
     public class GeometryElement : List<GeometryObject> { }
     public class Solid : GeometryObject { public double Volume = 1; public List<Face> Faces = []; public List<Edge> Edges = []; public Mesh? Decoupe; public bool Illisible; }
     public class MeshTriangle(int a, int b, int c) { public uint get_Index(int i) => (uint)(i == 0 ? a : i == 1 ? b : c); }

@@ -55,6 +55,8 @@ namespace SyntheseTrous
                 var (famille, type, matiere) = Decrire(doc, e);
                 var niveau = (doc.GetElement(e.LevelId) as Level)?.Name ?? "";
                 x.WriteStartElement("clashobject");
+                if (o.Forme is { } forme) x.WriteAttributeString("taille_m", string.Join(" x ", new[] { forme.Max.X - forme.Min.X, forme.Max.Y - forme.Min.Y, forme.Max.Z - forme.Min.Z }.Select(v => N(v, "0.00"))));
+                if (o.SousCategories.Count > 0) x.WriteAttributeString("sous_categories", Propre(string.Join(" ; ", o.SousCategories)));
                 x.WriteStartElement("objectattribute");
                 Balise("name", "ID d'élément");
                 Balise("value", Lecture.Numero(e.Id).ToString(CultureInfo.InvariantCulture));
@@ -84,6 +86,7 @@ namespace SyntheseTrous
             x.WriteEndElement();
             foreach (var g in resultat.SansForme.OrderByDescending(g => g.Value)) Balise("sans_forme", g.Key, ("nombre", g.Value.ToString(CultureInfo.InvariantCulture)));
 
+            if (resultat.Lumieres > 0) Balise("lumieres", null, ("nombre", resultat.Lumieres.ToString(CultureInfo.InvariantCulture)));
             if (resultat.Demolis > 0) Balise("demolis", null, ("nombre", resultat.Demolis.ToString(CultureInfo.InvariantCulture)));
             x.WriteStartElement("batchtest");
             x.WriteStartElement("clashtests");

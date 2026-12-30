@@ -4,8 +4,8 @@ Le plugin **Détecter les clashs** compare les maquettes en lien dans la maquett
 lit comme celui de Navisworks. Plus d'export NWC ni de rapport à refaire à la main. Il ne modifie rien : sa commande est déclarée en
 lecture seule. Il est dans le même zip que « Lister les trous » : l'installation et le choix de l'onglet sont dans `trous-revit.md`.
 
-**Il n'a pas encore tourné dans un vrai Revit** : seulement sur des formes calculées et une fausse maquette. Tant que ses
-résultats n'ont pas été comparés à ceux de Navisworks sur les mêmes indices, présente-les comme un essai.
+**Il a tourné une fois dans un vrai Revit**, entre réseaux seulement, sur une partie de niveau et avec d'autres indices que Navisworks.
+Tant que ses résultats n'ont pas été comparés à ceux de Navisworks sur les mêmes indices, présente-les comme un essai.
 
 ## Lancer
 
@@ -43,7 +43,9 @@ Les dimensions de la réservation restent à fixer par le lot.
 ## Limites
 
 - Les objets sans volume dans Revit ne sont pas contrôlés : ils sont comptés dans les points à vérifier.
-- Ignorés : pièces, espaces, objets démolis, variantes secondaires. Les objets de réservation sont lus à part.
+- Ignorés : pièces, espaces, objets démolis, variantes secondaires, volume de lumière des luminaires. Les objets de réservation sont lus à part.
+- Une famille peut contenir un autre volume qui n'est pas de la matière (zone de dégagement, débattement de porte). Si un appareil
+  cause des dizaines de clashs à lui seul, une alerte le dit : `taille_m` et `sous_categories`, dans le XML, aident à comprendre.
 - Un lien non chargé n'est pas contrôlé. La fenêtre le dit en rouge.
 - Deux objets de la même maquette ne sont pas comparés entre eux.
 - Seulement les contacts réels, à partir de 1 mm : pas de test de distance minimale entre deux objets.

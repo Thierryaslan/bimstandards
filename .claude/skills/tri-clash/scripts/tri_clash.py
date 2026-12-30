@@ -467,6 +467,13 @@ def lire_rapport(chemin, regles):
         if sans_forme:
             alertes.append(f"{sum(n for _, n in sans_forme)} objet(s) sans volume dans Revit, donc non contrôlés : "
                            + ", ".join(f"{nom} ({n})" for nom, n in sans_forme[:6]) + ("…" if len(sans_forme) > 6 else "") + ".")
+        # Un volume qui n'est pas de la matière (lumière, zone de dégagement) touche tout ce qui l'entoure.
+        appareils = Counter(e.nom for c in clashs for e in (c.a, c.b) if e.famille == "equipement")
+        for nom, n in appareils.items():
+            if n >= 50 and n * 5 >= len(clashs):
+                ids = {e.id for c in clashs for e in (c.a, c.b) if e.nom == nom}
+                alertes.append(f"« {nom} » cause {n} clashs sur {len(clashs)}, pour {len(ids)} appareil(s) : sa famille contient sans doute un "
+                               f"volume qui n'est pas de la matière, comme la lumière d'un luminaire. Regarde l'ID {min(ids)} avant de t'y fier.")
         demolis = racine.find("demolis")
         if demolis is not None:
             alertes.append(f"{demolis.get('nombre')} objet(s) marqués démolis dans Revit, non contrôlés.")
@@ -961,8 +968,11 @@ def comparer(sujets, anciens, tests, resolus=frozenset(), origine=Origine()):
             # Plusieurs exemplaires sous le même ID : le GUID, sinon l'endroit, dit duquel on parle.
             pistes = [p for p in pistes if c.guid and p[1] == c.guid] or [p for p in pistes if ecart_m(p) <= PORTEE_EXEMPLAIRE_M]
         if not pistes and c.point and origine.revit:
-            # Navisworks et le plugin ne nomment pas toujours pareil les morceaux d'une famille : un même élément au même endroit suffit.
-            pistes = [p for i in (c.a.id, c.b.id) for test in (c.test, "") for p in par_element.get((test, i), ()) if ecart_m(p) <= 1]
+            # Navisworks et le plugin ne nomment pas toujours pareil les morceaux d'une famille : un même élément au même endroit suffit,
+            # entre les mêmes lots. La gaine qui touche un voile et celle qui touche un luminaire juste à côté restent deux sujets.
+            lots = {c.a.lot, c.b.lot}
+            pistes = [p for i in (c.a.id, c.b.id) for test in (c.test, "") for p in par_element.get((test, i), ())
+                      if ecart_m(p) <= 1 and set(str(p[0].ligne.get("Lots")).split(" / ")) == lots]
         # Un sujet encore actif l'emporte sur un sujet sorti qui aurait porté le même clash.
         return min(pistes, key=lambda p: (p[0].sorti, ecart_m(p)))[0] if pistes else None
 

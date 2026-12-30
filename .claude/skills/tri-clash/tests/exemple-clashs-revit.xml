@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <exchange units="m" filename="PRJ_SYN.rvt" source="plugin-revit" version="1">
   <zone bas="49.5000" haut="53.2500" />
+  <lumieres nombre="2" />
   <demolis nombre="1" />
   <batchtest>
     <clashtests>
       <clashtest name="CVC vs STR" test_type="hard" tolerance="0.0010">
-        <left elements="7">
+        <left elements="9">
           <clashselection>
             <locator>maquettes/CVC</locator>
           </clashselection>
@@ -25,7 +26,7 @@
               <axe x="1009.3986" y="-474.4583" z="51.3500" />
             </passage>
             <clashobjects>
-              <clashobject>
+              <clashobject taille_m="3.43 x 5.45 x 0.30">
                 <objectattribute>
                   <name>ID d'élément</name>
                   <value>701</value>
@@ -43,7 +44,7 @@
                   <node>AN</node>
                 </pathlink>
               </clashobject>
-              <clashobject>
+              <clashobject taille_m="7.03 x 4.17 x 3.00">
                 <objectattribute>
                   <name>ID d'élément</name>
                   <value>501</value>
@@ -70,7 +71,7 @@
               <axe x="1010.7226" y="-473.7516" z="50.6000" />
             </passage>
             <clashobjects>
-              <clashobject>
+              <clashobject taille_m="0.98 x 1.20 x 0.80">
                 <objectattribute>
                   <name>ID d'élément</name>
                   <value>709</value>
@@ -86,7 +87,7 @@
                   <node>500 L</node>
                 </pathlink>
               </clashobject>
-              <clashobject>
+              <clashobject taille_m="7.03 x 4.17 x 3.00">
                 <objectattribute>
                   <name>ID d'élément</name>
                   <value>501</value>
@@ -113,7 +114,7 @@
               <axe x="1009.3891" y="-470.9419" z="52.7000" />
             </passage>
             <clashobjects>
-              <clashobject>
+              <clashobject taille_m="1.09 x 1.78 x 0.10">
                 <objectattribute>
                   <name>ID d'élément</name>
                   <value>702</value>
@@ -129,7 +130,7 @@
                   <node>Acier T10</node>
                 </pathlink>
               </clashobject>
-              <clashobject>
+              <clashobject taille_m="7.08 x 4.26 x 0.60">
                 <objectattribute>
                   <name>ID d'élément</name>
                   <value>503</value>
@@ -156,7 +157,7 @@
               <axe x="1012.6462" y="-472.5833" z="51.5000" />
             </passage>
             <clashobjects>
-              <clashobject>
+              <clashobject taille_m="2.59 x 4.38 x 0.10">
                 <objectattribute>
                   <name>ID d'élément</name>
                   <value>703</value>
@@ -172,7 +173,7 @@
                   <node>Acier T10</node>
                 </pathlink>
               </clashobject>
-              <clashobject>
+              <clashobject taille_m="7.03 x 4.17 x 3.00">
                 <objectattribute>
                   <name>ID d'élément</name>
                   <value>501</value>
@@ -199,7 +200,7 @@
               <axe x="1010.3660" y="-478.6340" z="53.1250" />
             </passage>
             <clashobjects>
-              <clashobject>
+              <clashobject taille_m="0.08 x 0.08 x 0.60">
                 <objectattribute>
                   <name>ID d'élément</name>
                   <value>704</value>
@@ -215,7 +216,7 @@
                   <node>Acier T10</node>
                 </pathlink>
               </clashobject>
-              <clashobject>
+              <clashobject taille_m="11.93 x 12.66 x 0.25">
                 <objectattribute>
                   <name>ID d'élément</name>
                   <value>502</value>
@@ -242,7 +243,7 @@
               <axe x="1013.6429" y="-471.9097" z="50.7000" />
             </passage>
             <clashobjects>
-              <clashobject>
+              <clashobject taille_m="1.35 x 1.93 x 0.40">
                 <objectattribute>
                   <name>ID d'élément</name>
                   <value>705</value>
@@ -258,7 +259,7 @@
                   <node>Acier galva</node>
                 </pathlink>
               </clashobject>
-              <clashobject>
+              <clashobject taille_m="7.03 x 4.17 x 3.00">
                 <objectattribute>
                   <name>ID d'élément</name>
                   <value>501</value>

@@ -80,6 +80,23 @@ def test_le_suivi_navisworks_continue_avec_le_plugin(tmp_path):
     assert not bilan.sortis
 
 
+def test_le_meme_tube_contre_un_autre_lot_est_un_autre_sujet(tmp_path):
+    precedent = suivi(tmp_path)
+    ele = variante(tmp_path, "ele.xml", ("CVC vs STR", "CVC vs ELE"), ("maquettes/STR", "maquettes/ELE"), ("PRJ_STR_R12.rvt", "PRJ_ELE_R03.rvt"),
+                   (r"<value>5(\d\d)</value>", r"<value>9\1</value>"), (r"(?s)<trous>.*?</trous>", ""))
+    sujets, bilan, _ = t.analyser(ele, REGLES, precedent)
+    assert all(s.etat == t.NOUVEAU for s in sujets) and not bilan.sortis and len(bilan.non_controles) == 6
+
+
+def test_un_appareil_qui_touche_tout_est_signale(tmp_path):
+    texte = EXEMPLE.read_text(encoding="utf-8")
+    clash = re.search(r'(?s)<clashresult name="Conflit2".*?</clashresult>', texte).group()
+    r = tmp_path / "r.xml"
+    r.write_text(texte.replace(clash, clash * 60), encoding="utf-8")
+    assert any("cause 60 clashs sur 65" in a for a in t.analyser(r, REGLES)[2])
+    assert not any("cause" in a for a in t.analyser(EXEMPLE, REGLES)[2])
+
+
 def test_hors_de_la_zone_n_est_pas_regle(tmp_path):
     precedent = suivi(tmp_path)
     vide = [(r"(?s)<clashresults>.*?</clashresults>", "<clashresults/>")]

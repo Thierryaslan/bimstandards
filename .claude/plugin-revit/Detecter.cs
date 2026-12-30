@@ -85,14 +85,20 @@ namespace SyntheseTrous
 
             var duree = chrono.Elapsed;
             var vides = resultat.Tests.SelectMany(t => new[] { t.A, t.B }).Distinct().Where(m => m.Objets.Count == 0).Select(m => m.Nom).ToList();
+            var total = resultat.Tests.Sum(t => t.Conflits.Count);
+            // Un seul objet derrière beaucoup de clashs : souvent un volume qui n'est pas de la matière. Les murs et les dalles, eux, touchent tout le monde.
+            var suspect = resultat.Tests.SelectMany(t => t.Conflits).SelectMany(c => new[] { c.A, c.B }).Where(o => !Detection.EstEpais(o.Categorie))
+                                  .GroupBy(o => o).OrderByDescending(g => g.Count()).FirstOrDefault(g => g.Count() >= 30 && g.Count() * 10 >= total);
             var fin = new TaskDialog(Titre)
             {
-                MainInstruction = $"{resultat.Tests.Sum(t => t.Conflits.Count)} clashs trouvés en {(int)duree.TotalMinutes} min {duree.Seconds:00} s",
+                MainInstruction = $"{total} clashs trouvés en {(int)duree.TotalMinutes} min {duree.Seconds:00} s",
                 MainContent = string.Join("\n", resultat.Tests.Select(t => $"{t.Nom} : {t.Conflits.Count}"))
                               + $"\n\nÀ donner à Claude, avec le dernier suivi Excel :\n{dialogue.FileName}"
-                              + (vides.Count == 0 ? "" : "\n\nATTENTION, aucun objet dans cette zone pour : " + string.Join(", ", vides)),
+                              + (vides.Count == 0 ? "" : "\n\nATTENTION, aucun objet dans cette zone pour : " + string.Join(", ", vides))
+                              + (suspect == null ? "" : $"\n\nÀ VÉRIFIER : « {suspect.Key.Element.Name} » (ID {Lecture.Numero(suspect.Key.Element.Id)}) cause {suspect.Count()} clashs à lui seul."),
                 ExpandedContent = $"Objets comparés : {string.Join(", ", resultat.Tests.SelectMany(t => new[] { (t.LotA, t.A), (t.LotB, t.B) }).Distinct().Select(x => $"{x.Item1} {x.Item2.Objets.Count}"))}"
                                   + (resultat.SansForme.Count == 0 ? "" : "\nObjets sans volume, non contrôlés : " + string.Join(", ", resultat.SansForme.Select(s => $"{s.Key} {s.Value}")))
+                                  + (resultat.Lumieres == 0 ? "" : $"\nVolumes de lumière des luminaires, ignorés : {resultat.Lumieres}")
                                   + (resultat.Demolis == 0 ? "" : $"\nObjets marqués démolis, ignorés : {resultat.Demolis}"),
                 CommonButtons = TaskDialogCommonButtons.Close,
             };

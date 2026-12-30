@@ -212,7 +212,18 @@ var cvc = new Document { Title = "PRJ_CVC_R25", Elements = [
     Objet(707, BuiltInCategory.OST_DuctCurves, "Gaine", 21, Pave(1, 1, 1.2, 0.5, 6, 0.3)),                                          // démolie
     Objet(708, BuiltInCategory.OST_DuctFitting, "Raccords de gaine", 21, new Solid { Illisible = true, Faces = [new Autodesk.Revit.DB.Face { Maille = Pave(2, 7, 1.2, 0.5, 2, 0.3).Decoupe }] }), // découpé face par face, sans conflit
     Objet(709, BuiltInCategory.OST_MechanicalEquipment, "Équipement de génie climatique", 25, Pave(3.5, 4, 0.2, 0.5, 1.1, 0.8)),
+    // Luminaires sous la dalle : la lumière descend sur 2 m et englobe la gaine 701. Le style est sur le volume, ou seulement sur ses faces.
+    new GraphicsStyle { Id = new(26), GraphicsStyleCategory = new() { Name = "Source lumineuse", Id = new((long)BuiltInCategory.OST_LightingFixtureSource), Parent = new() { Name = "Luminaires" } } },
+    Objet(710, BuiltInCategory.OST_LightingFixtures, "Luminaires", 25, Pave(5, 4, 2.8, 0.3, 0.3, 0.1)),
+    Objet(711, BuiltInCategory.OST_LightingFixtures, "Luminaires", 25, Pave(2, 4, 2.8, 0.3, 0.3, 0.1)),
 ] };
+foreach (var id in new[] { 710, 711 })
+{
+    var lumiere = Pave(1, 1, 0.8, 5, 5, 2);
+    if (id == 710) lumiere.GraphicsStyleId = new(26); else lumiere.Faces = [new Autodesk.Revit.DB.Face { GraphicsStyleId = new(26) }];
+    var (luminaire, appareil) = (cvc.Elements.Find(e => e.Id.Value == id)!, Pave(id == 710 ? 5 : 2, 4, 2.8, 0.3, 0.3, 0.1));
+    luminaire.Forme = () => [appareil, new GeometryInstance { Contenu = [lumiere] }];
+}
 cvc.Elements.Find(e => e.Id.Value == 707)!.DemolishedPhaseId = new(5);
 cvc.Elements.Find(e => e.Id.Value == 701)!.Reglages[BuiltInParameter.RBS_DUCT_SYSTEM_TYPE_PARAM] = new("Type de système", new ElementId(23));
 double c3 = Math.Cos(Math.PI / 6), s3 = Math.Sin(Math.PI / 6);
@@ -244,6 +255,7 @@ Verifier("conflits trouvés", "\n" + string.Join("\n", trouve.Tests[0].Conflits.
 var axeAttendu = Synthese(2.25, 5.1, 1.35);
 Verifier("axe du passage", (trouve.Tests[0].Conflits[0].Passage!.Axe - axeAttendu).Norme < 0.001, true);
 Verifier("démolis et illisibles", $"{trouve.Demolis} {trouve.SansForme.Count}", "1 0");
+Verifier("volumes de lumière ignorés", trouve.Lumieres, 2);
 Verifier("étapes affichées", etapes.Count >= 4, true);
 P[] demi = [new P(c3, s3, 0) * 1, new P(-s3, c3, 0) * 1, new P(0, 0, 5)];
 Verifier("zone de coupe autour de la gaine", string.Join(" ", Detecter(new Zone(-0.5, 3.25, Synthese(2, 5, 0), demi)).Tests[0].Conflits.Select(c => c.A.Element.Id.Value)), "701");

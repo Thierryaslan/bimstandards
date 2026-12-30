@@ -24,6 +24,7 @@ namespace SyntheseTrous
         public readonly P Min = min, Max = max;
         public readonly BuiltInCategory Categorie = Detection.Categorie(element);
         public Maillage? Forme;
+        public readonly SortedSet<string> SousCategories = new(StringComparer.CurrentCulture); // de quoi reconnaître un volume qui n'est pas de la matière
     }
 
     /// <summary>Ce qu'on contrôle : entre deux altitudes et, si on veut, dans la zone de coupe d'une vue 3D.</summary>
@@ -72,6 +73,7 @@ namespace SyntheseTrous
     {
         public List<Test> Tests = [];
         public Dictionary<string, int> SansForme = [];  // catégorie -> nombre d'objets sans volume, donc non contrôlés
+        public int Lumieres;                            // volumes de lumière des luminaires, ignorés
         public int Demolis;                             // objets marqués démolis, ignorés
         public List<string> Trous = [];                 // une liste au format de « Lister les trous » par maquette touchée
     }
@@ -102,6 +104,8 @@ namespace SyntheseTrous
             BuiltInCategory.OST_CurtainWallPanels, BuiltInCategory.OST_CurtainWallMullions, BuiltInCategory.OST_Casework, BuiltInCategory.OST_Furniture,
             BuiltInCategory.OST_StructConnections,
         ];
+
+        public static bool EstEpais(BuiltInCategory c) => Epaisses.Contains(c);
 
         public static BuiltInCategory Categorie(Element e) => e.Category == null ? BuiltInCategory.INVALID : (BuiltInCategory)Lecture.Numero(e.Category.Id);
 
@@ -151,8 +155,26 @@ namespace SyntheseTrous
             return objets;
         }
 
-        static Maillage? Mailler(Objet o, Options options)
+        /// <summary>
+        /// Un luminaire contient souvent, en plus de l'appareil, le volume de la lumière qu'il diffuse : plusieurs mètres, caché dans les vues.
+        /// </summary>
+        static bool EstLumiere(Objet o, GeometryObject objet)
         {
+            var styles = new List<GeometryObject> { objet };
+            if (objet is Solid solide) styles.AddRange(solide.Faces.Cast<GeometryObject>().Take(1)); // selon les familles, le style est sur le volume ou sur ses faces
+            var lumiere = false;
+            foreach (var s in styles)
+            {
+                if ((o.Maquette.Doc.GetElement(s.GraphicsStyleId) as GraphicsStyle)?.GraphicsStyleCategory is not { } categorie) continue;
+                if (categorie.Parent != null) o.SousCategories.Add(categorie.Name);
+                lumiere |= Lecture.Numero(categorie.Id) == (long)BuiltInCategory.OST_LightingFixtureSource;
+            }
+            return lumiere;
+        }
+
+        static Maillage? Mailler(Objet o, Options options, ref int lumieres)
+        {
+            var ignorees = 0;
             var sommets = new List<P>();
             var triangles = new List<int>();
             var ferme = false;
@@ -171,6 +193,7 @@ namespace SyntheseTrous
             {
                 foreach (var objet in geometrie ?? Enumerable.Empty<GeometryObject>())
                     if (objet is GeometryInstance instance) Parcourir(instance.GetInstanceGeometry());
+                    else if (objet is Mesh or Solid && EstLumiere(o, objet)) ignorees++;
                     else if (objet is Mesh { NumTriangles: > 0 } m) AjouterMaille(m);
                     else if (objet is Solid { Volume: > 0 } solide)
                     {
@@ -185,6 +208,7 @@ namespace SyntheseTrous
                     }
             }
             Parcourir(o.Element.get_Geometry(options));
+            lumieres += ignorees;
             return triangles.Count == 0 ? null : new Maillage([.. sommets], [.. triangles], ferme);
         }
 
@@ -251,7 +275,7 @@ namespace SyntheseTrous
             for (var i = 0; i < aLire.Count; i++)
             {
                 if (i % 20 == 0) avancer("Lecture des formes", i, aLire.Count);
-                try { aLire[i].Forme = Mailler(aLire[i], options); }
+                try { aLire[i].Forme = Mailler(aLire[i], options, ref resultat.Lumieres); }
                 catch (Autodesk.Revit.Exceptions.ApplicationException) { } // illisible : compté juste après
                 if (aLire[i].Forme != null) continue;
                 var categorie = aLire[i].Element.Category?.Name ?? "";
