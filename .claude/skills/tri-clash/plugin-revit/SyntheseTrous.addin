@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Synthèse : lister les trous</Name>
+    <Assembly>SyntheseTrous\SyntheseTrous.dll</Assembly>
+    <AddInId>FC177361-046B-4CEE-8363-79838E8325A1</AddInId>
+    <FullClassName>SyntheseTrous.Plugin</FullClassName>
+    <VendorId>SYNTHESE</VendorId>
+    <VendorDescription>Outils de synthèse</VendorDescription>
+  </AddIn>
+</RevitAddIns>

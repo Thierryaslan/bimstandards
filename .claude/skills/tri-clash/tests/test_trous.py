@@ -1,16 +1,19 @@
-"""De la maquette Revit (imitée) au tri : le fichier du bouton « Lister les trous » relu par tri-clash."""
+"""La liste écrite par le plugin Revit, relue par tri-clash.
+
+exemple-trous.json vient du vrai code du plugin, sur une fausse maquette. Pour le refaire après un changement du plugin :
+    cd plugin-revit/essais && dotnet run -- ../../tests/exemple-trous.json
+"""
 import json
 import math
+from pathlib import Path
 
 import fabriquer_exemple as ex
-import faux_revit as fr
 import pytest
 import tri_clash as t
 from docx import Document
 from openpyxl import load_workbook
-from test_lister_trous import lt
 
-ANGLE, DECALAGE = math.radians(30), (100.0, 200.0, 50.0)
+ANGLE, DECALAGE = 0.5, (100.0, 200.0, 50.0)  # passage aux coordonnées partagées de la fausse maquette
 VOILE = ex.element("STR", "Murs", "Voile 20", 101)  # percé en x 1 à 1,8 / z 2,6 à 3,1 et d'un Ø200 en x 5 / z 3
 ENDROITS = {  # position dans la maquette, enfoncement en m -> état attendu
     "loin": ((3.0, 0.1, 1.3), 0.3, "Aucun trou"),
@@ -24,8 +27,8 @@ ENDROITS = {  # position dans la maquette, enfoncement en m -> état attendu
 @pytest.fixture
 def liste(tmp_path):
     chemin = tmp_path / "trous-PRJ_STR.json"
-    fr.installer(fr.maquette_exemple(ANGLE, DECALAGE), chemin=str(chemin))
-    lt.main()
+    chemin.write_bytes((Path(__file__).parent / "exemple-trous.json").read_bytes())
+    chemin.with_suffix(".csv").write_text("ID paroi;Catégorie", encoding="utf-8-sig")
     return chemin
 
 

@@ -568,13 +568,13 @@ HORS_PAROI_M = 1.0     # un clash plus loin que ça de « sa » paroi : pas le b
 
 
 def lire_trous(chemin):
-    """Fichier du bouton pyRevit « Lister les trous »."""
+    """Fichier du plugin Revit « Lister les trous »."""
     try:
         donnees = json.loads(Path(chemin).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as e:
         raise SystemExit(f"Liste des trous illisible ({chemin}) : {e}")
     if not isinstance(donnees, dict) or donnees.get("format") != "trous-revit":
-        raise SystemExit(f"{chemin} n'est pas une liste de trous. Il faut le fichier .json du bouton « Lister les trous », "
+        raise SystemExit(f"{chemin} n'est pas une liste de trous. Il faut le fichier .json du plugin « Lister les trous », "
                          "pas le .csv.")
     return donnees
 
@@ -1254,7 +1254,7 @@ def main(argv=None):
     p.add_argument("--precedent", type=Path, help="suivi-clash.xlsx (conseillé) ou rapport XML de la fois précédente")
     p.add_argument("--regles", type=Path, default=REGLES_PAR_DEFAUT, help="fichier de règles .toml")
     p.add_argument("--trous", type=Path, nargs="+", default=[],
-                   help="fichiers trous-<maquette>.json du bouton pyRevit « Lister les trous »")
+                   help="fichiers trous-<maquette>.json du plugin Revit « Lister les trous »")
     p.add_argument("--sortie", type=Path, default=Path("."), help="dossier où écrire les résultats")
     o = p.parse_args(argv)
     for fichier in filter(None, (o.rapport, o.precedent, o.regles, *o.trous)):

@@ -1,22 +1,24 @@
 # Relever les trous dans Revit
 
-Le bouton pyRevit **Lister les trous** lit la maquette structure et écrit la liste de ses trous. tri-clash dit ensuite, pour
-chaque clash avec un mur ou une dalle, si un trou existe à cet endroit. Il ne modifie rien dans Revit.
+Le plugin Revit **Lister les trous** lit la maquette structure et écrit la liste de ses trous. tri-clash dit ensuite, pour
+chaque clash avec un mur ou une dalle, si un trou existe à cet endroit. Il ne modifie rien dans Revit : sa commande est
+déclarée en lecture seule.
 
-Il est écrit pour Revit 2023, 2024 et 2025. Il a été essayé sur les moteurs de pyRevit avec une fausse maquette, et ses
-fonctions existent dans les trois versions. Au premier usage chez quelqu'un, fais donc faire l'essai ci-dessous.
+Le plugin prêt à installer est `assets/plugin-lister-les-trous.zip`, pour Revit 2023, 2024 et 2025. Il a été essayé avec une
+fausse maquette, pas encore dans Revit. Au premier usage chez quelqu'un, fais donc faire l'essai sur un mur, ci-dessous.
 
 ## Installer
 
-1. Il faut [pyRevit](https://github.com/pyrevitlabs/pyRevit/releases), dans une version qui prend en charge le Revit utilisé.
-   Sur un poste d'entreprise, le service informatique doit parfois l'autoriser.
-2. Ferme Revit. Dans l'Explorateur Windows, ouvre `%APPDATA%\pyRevit\Extensions` (crée `Extensions` s'il n'existe pas).
-3. Copie dedans le dossier `Synthese.extension`, qui est dans `pyrevit/` de ce skill. Attention au double dossier créé en
-   décompressant : `Extensions\Synthese.extension\Synthese.tab` doit exister.
-4. Ouvre Revit : l'onglet **Synthese** contient le bouton **Lister les trous**.
+1. Avant de décompresser : clic droit sur le zip > **Propriétés** > coche **Débloquer** si la case est là. Sinon, Windows
+   peut empêcher Revit de charger le plugin.
+2. Ferme Revit et décompresse. Il y a un dossier par version : `2023`, `2024`, `2025`.
+3. Dans l'Explorateur, ouvre `%APPDATA%\Autodesk\Revit\Addins\2024` (ou l'autre année). Copie dedans le **contenu** du dossier
+   de la même année : le fichier `SyntheseTrous.addin` et le dossier `SyntheseTrous`, côte à côte.
+4. Ouvre Revit. Il signale un plugin non signé : choisis de toujours le charger. L'onglet **Synthèse** contient le bouton.
 
-Si l'onglet manque : pyRevit > Settings > Custom Extension Directories (Répertoires d'extension personnalisés), ajoute le
-dossier `Extensions`, puis enregistre et recharge.
+Si l'onglet manque : vérifie l'année du dossier, que le `.addin` n'est pas dans un sous-dossier, et que le `.dll` est débloqué
+(clic droit > Propriétés). Sur un poste d'entreprise, le service informatique doit parfois l'autoriser. Pour le désinstaller,
+supprime ces deux éléments.
 
 ## Essayer sur un seul mur
 
@@ -26,7 +28,7 @@ sur le bouton : il affiche leur forme, leurs dimensions et leur hauteur au-dessu
 ## Créer la liste
 
 1. Ne sélectionne rien, clique sur le bouton et choisis où enregistrer.
-2. Il écrit `trous-<maquette>.json`, à donner avec le rapport de clash, et le même contenu en `.csv` pour Excel.
+2. Revit peut sembler figé pendant la lecture d'une grosse maquette. Le plugin écrit `trous-<maquette>.json`, à donner avec le rapport de clash, et le même contenu en `.csv` pour Excel.
 3. Refais-la à chaque nouvel indice de la structure.
 
 Ces fichiers contiennent des données de projet : ne les publie pas.
@@ -46,4 +48,12 @@ La comparaison part du point de clash, pas du contour du réseau : le rapport ne
 vérification, sans la remplacer. Le tri ne change pas : c'est une colonne de plus dans le suivi.
 
 Le script trouve seul si Navisworks utilise les coordonnées partagées ou celles du projet. Les poutres, les poteaux et les murs
-de l'architecture ne sont pas lus, sauf en lançant aussi le bouton dans la maquette ARC : `--trous` accepte plusieurs fichiers.
+de l'architecture ne sont pas lus, sauf en lançant aussi le plugin dans la maquette ARC : `--trous` accepte plusieurs fichiers.
+
+## Modifier le plugin
+
+Le code C# est dans `plugin-revit/`. Il faut le SDK .NET 8 de Microsoft. Après un changement :
+
+1. `dotnet run` dans `plugin-revit/essais` : fait tourner le code sur une fausse maquette, sans Revit.
+2. Refais `tests/exemple-trous.json` (commande en tête de `tests/test_trous.py`), puis lance `python -m pytest tests`.
+3. `plugin-revit/emballer.sh` : compile les trois versions et remplace le zip de `assets/`.

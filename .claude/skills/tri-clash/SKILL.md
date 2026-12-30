@@ -7,7 +7,7 @@ description: >-
   Navisworks ou Clash Detective, de réunion ou de cellule de synthèse, de suivi de clash d'une semaine à l'autre, ou
   dépose un fichier XML exporté de Navisworks, même sans demander explicitement un « tri ». Sert aussi à modifier les
   règles de tri (« ignore les clashs de moins de 10 mm », « le lot CVC s'appelle GCV chez nous »), et à comparer les
-  clashs aux réservations déjà percées dans Revit, avec un bouton pyRevit qui liste les trous des murs et des dalles.
+  clashs aux réservations déjà percées dans Revit, avec un plugin Revit qui liste les trous des murs et des dalles.
 compatibility: Python 3.11 ou plus, avec openpyxl et python-docx
 ---
 
@@ -66,7 +66,7 @@ Les rapports contiennent des données de projet. Ne les ajoute pas à un dépôt
   s'arrête dedans, ou passe dans un trou trop petit ou décalé. C'est une déduction d'après l'enfoncement. Dis-le.
 - **Réservations déjà percées** : demande si elles le sont, et dans quel indice de la maquette structure. Un réseau qui
   passe bien dans son trou ne donne aucun clash. Une « Réservation » veut donc dire trou manquant, ou trou absent de la
-  version chargée. Propose le bouton pyRevit « Lister les trous » (`references/trous-revit.md`) : il relève tous les trous
+  version chargée. Propose le plugin Revit « Lister les trous » (`references/trous-revit.md`) : il relève tous les trous
   de la maquette structure, et la colonne « Trou dans Revit » dit alors s'il en existe un à l'endroit du clash. Sans lui,
   fais comparer un mur dans Revit et dans Navisworks avant de diffuser la liste.
 - **Volumes de pièces** : les pièces Revit sont des volumes, pas des objets. Leurs clashs sont ignorés et restent au Détail.
@@ -102,5 +102,4 @@ qu'elle parlait bien d'enfoncement et non de diamètre.
 ## Essayer sans données réelles
 
 `exemple/semaine-1.xml` et `exemple/semaine-2.xml` sont deux rapports fictifs qui se suivent.
-Après une modification d'un script, lance `python -m pytest tests`. Le bouton pyRevit doit rester compatible avec IronPython
-2.7 et 3.4 : pas de f-string.
+Après une modification du script, lance `python -m pytest tests`. Pour le plugin, vois `references/trous-revit.md`.
