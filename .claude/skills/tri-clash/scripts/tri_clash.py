@@ -32,7 +32,7 @@ LOT_INCONNU = "À préciser"
 REGLES_PAR_DEFAUT = Path(__file__).resolve().parent.parent / "regles.toml"
 
 METRES = {"m": 1.0, "cm": 0.01, "mm": 0.001, "ft": 0.3048, "in": 0.0254, "km": 1000.0, "yd": 0.9144}
-RESEAUX = {"gaine", "canalisation", "cable", "calorifuge", "equipement"}
+RESEAUX = {"gaine", "canalisation", "cable", "calorifuge", "equipement", "reseau"}  # reseau : nature exacte inconnue
 FAMILLES = RESEAUX | {"porteur", "paroi", "cloison", "plafond", "autre"}
 EXTENSIONS = (".nwc", ".nwd", ".nwf", ".rvt", ".ifc", ".dwg", ".dgn")
 
@@ -89,6 +89,7 @@ class Element:
     nom: str = ""
     fichier: str = ""
     chemin: list = field(default_factory=list)
+    calque: str = ""
     lot: str = LOT_INCONNU
     famille: str = "autre"
 
@@ -117,8 +118,9 @@ class Clash:
     @property
     def cle(self):
         """Identité stable d'une semaine à l'autre, même si le fichier change d'indice."""
+        # Sans le lot : préciser un lot dans les règles ne doit pas faire oublier le suivi.
         if self.a.id and self.b.id:
-            return " | ".join([self.test, *sorted((self.a.cle, self.b.cle))])
+            return " | ".join([self.test, *sorted((self.a.id, self.b.id))])
         return ""
 
 
@@ -215,7 +217,36 @@ def trouver_famille(noeuds):
     return next((fam for fam, motif in INDICES if re.search(motif, tout)), "autre")
 
 
-def lire_element(noeud, lots):
+def lots_du_cote(test, cote, lots):
+    """Lots possibles d'un côté du test, d'après ses jeux de sélection. Vide si l'un d'eux n'est pas reconnu."""
+    noms = [n.strip().rsplit("/", 1)[-1] for loc in test.findall(f"{cote}/clashselection/locator")
+            for n in (loc.text or "").split(";")]
+    trouves = [trouver_lot([n], lots) for n in noms]
+    return [] if LOT_INCONNU in trouves else list(dict.fromkeys(trouves))
+
+
+def attribuer_lot(e, noms, regles, candidats):
+    """Du plus sûr au moins sûr : fichier, côté du test, calque, nom, famille. Sinon, dit entre quels lots on hésite."""
+    lots = regles.get("lots", {})
+    # Le fichier le plus précis d'abord : une maquette liée est dans un fichier hôte.
+    lot = trouver_lot([n for n in reversed(e.chemin) if n.lower().endswith(EXTENSIONS)], lots)
+    if lot != LOT_INCONNU:
+        return lot
+    if len(candidats) == 1:
+        return candidats[0]
+    lot = regles.get("calques", {}).get(e.calque)
+    if lot and (not candidats or lot in candidats):
+        return lot
+    if not candidats:
+        return LOT_INCONNU
+    lot = trouver_lot(noms, {k: v for k, v in lots.items() if k in candidats})
+    if lot != LOT_INCONNU:
+        return lot
+    possibles = [c for c in candidats if c in regles.get("familles", {}).get(e.famille, [])]
+    return possibles[0] if len(possibles) == 1 else " ou ".join(candidats)
+
+
+def lire_element(noeud, regles, candidats=()):
     chemin = [(n.text or "").strip() for tag in ("pathlink/node", "pathlink/path") for n in noeud.findall(tag)]
     chemin = [n for n in chemin if n]
     calque = _texte(noeud, "layer")
@@ -237,13 +268,16 @@ def lire_element(noeud, lots):
                 if re.search(r"(item|element).*(name|nom)|(name|nom).*(item|element)", k) and v), "")
     if not nom or simplifier(nom) in ("solid", "solide"):
         nom = utiles[-1] if utiles else ""
-    return Element(id=identifiant, nom=nom, fichier=fichiers[-1] if fichiers else "", chemin=chemin,
-                   # Le fichier le plus précis d'abord : une maquette liée est dans un fichier hôte.
-                   lot=trouver_lot(list(reversed(fichiers)), lots),
-                   famille=trouver_famille(utiles + [nom]))
+    e = Element(id=identifiant, nom=nom, fichier=fichiers[-1] if fichiers else "", chemin=chemin, calque=calque,
+                famille=trouver_famille(utiles + [nom]))
+    e.lot = attribuer_lot(e, [nom, *utiles], regles, list(candidats))
+    # Sans catégorie, un élément d'un lot technique reste au moins un réseau.
+    if e.famille == "autre" and set(e.lot.split(" ou ")) <= set(regles.get("reglages", {}).get("reseaux", [])):
+        e.famille = "calorifuge" if re.search(r"\bisola(tion|nt)", simplifier(nom)) else "reseau"
+    return e
 
 
-def lire_rapport(chemin, lots):
+def lire_rapport(chemin, regles):
     """Renvoie (clashs, noms des tests, alertes)."""
     try:
         racine = ET.parse(chemin).getroot()
@@ -260,11 +294,14 @@ def lire_rapport(chemin, lots):
     if unite not in METRES:
         alertes.append(f"Unité du rapport inconnue ({unite or 'absente'}) : mètres supposés.")
     echelle = METRES.get(unite, 1.0)
-    clashs, incomplets, sans_detail = [], 0, 0
+    clashs, incomplets, sans_detail, replies = [], 0, 0, 0
 
     def lire_resultat(noeud, test, groupe):
         nonlocal incomplets
-        objets = [lire_element(o, lots) for o in noeud.findall("clashobjects/clashobject")]
+        # Dans un rapport, le premier élément vient du côté gauche du test (Sélection A), le second du droit.
+        cotes = [lots_du_cote(test, cote, regles.get("lots", {})) for cote in ("left", "right")]
+        objets = [lire_element(o, regles, c)
+                  for o, c in zip(noeud.findall("clashobjects/clashobject"), [*cotes, []])]
         if len(objets) != 2:
             incomplets += 1
             return
@@ -283,7 +320,7 @@ def lire_rapport(chemin, lots):
             repere=repere.strip(), niveau=niveau.strip(), groupe=groupe, a=objets[0], b=objets[1]))
 
     def parcourir(noeud, test, groupe=""):
-        nonlocal sans_detail
+        nonlocal sans_detail, replies
         for enfant in noeud:
             if enfant.tag == "clashresult":
                 lire_resultat(enfant, test, groupe)
@@ -292,6 +329,7 @@ def lire_rapport(chemin, lots):
                 if enfant.find(".//clashresult") is not None:
                     parcourir(enfant, test, nom)
                 elif enfant.find("clashobjects") is not None:
+                    replies += 1
                     lire_resultat(enfant, test, nom)
                 else:
                     sans_detail += 1
@@ -306,13 +344,23 @@ def lire_rapport(chemin, lots):
     if sans_detail:
         alertes.append(f"{sans_detail} groupe(s) Navisworks exportés sans le détail de leurs clashs : non traités. "
                        "Dans l'onglet Rapport, inclus les clashs individuels des groupes.")
+    if replies:
+        alertes.append(f"{replies} groupe(s) Navisworks exportés sur une seule ligne : chacun compte pour 1 clash et un "
+                       "seul de ses conflits est décrit, les autres sont cachés. Dans l'onglet Rapport, demande aussi "
+                       "les clashs individuels.")
     elements = [e for c in clashs for e in (c.a, c.b)]
+    if elements and not any(e.chemin for e in elements):
+        alertes.append("Chemin des éléments absent du rapport : les noms affichés sont ceux des matériaux, et la "
+                       "distinction entre poutre, voile ou dalle est impossible. Coche « Chemin de l'élément » à l'export.")
     sans_id = sum(1 for c in clashs if not (c.a.id and c.b.id))
     if sans_id:
         alertes.append(f"{sans_id} clash(s) sans ID d'élément : comparaison d'une semaine à l'autre moins fiable.")
-    inconnus = sorted({e.fichier or "(fichier non indiqué)" for e in elements if e.lot == LOT_INCONNU})
+    inconnus = sorted({e.fichier or f"calque {e.calque or '(vide)'}" for e in elements if e.lot == LOT_INCONNU})
     if inconnus:
-        alertes.append("Lot non reconnu pour : " + ", ".join(inconnus) + ". À ajouter dans [lots] de regles.toml.")
+        alertes.append("Lot non reconnu pour : " + ", ".join(inconnus) + ". À ajouter dans [lots] ou [calques].")
+    hesitations = Counter((e.calque, e.lot) for e in elements if " ou " in e.lot)
+    for (calque, lot), n in hesitations.most_common():
+        alertes.append(f"Calque « {calque} » : {n} élément(s) de lot incertain ({lot}). À préciser dans [calques].")
     autres = Counter(e.nom for e in elements if e.famille == "autre")
     if autres:
         alertes.append(f"{sum(autres.values())} élément(s) de nature non reconnue, dont : "
@@ -327,6 +375,12 @@ def charger_regles(chemin):
         regles = tomllib.loads(Path(chemin).read_text(encoding="utf-8-sig"))
     except (OSError, tomllib.TOMLDecodeError) as e:
         raise SystemExit(f"Règles illisibles ({chemin}) : {e}")
+    declares = set(regles.get("lots", {}))
+    cites = {"calques": regles.get("calques", {}).values(), "reglages.reseaux": regles.get("reglages", {}).get("reseaux", []),
+             "familles": [x for v in regles.get("familles", {}).values() for x in v]}
+    for endroit, noms in cites.items():
+        if set(noms) - declares:
+            raise SystemExit(f"Règles, {endroit} : lot absent de [lots] : {', '.join(sorted(set(noms) - declares))}.")
     connues = {"nom", "tri", "entre", "penetration_max_mm", "mots", "sauf_mots", "test"}
     for r in regles.get("regles", []):
         nom = r.get("nom", "(sans nom)")
@@ -439,7 +493,7 @@ def regrouper(clashs, distance_m):
     for i, c in enumerate(clashs):
         paquets[racine(i)].append(c)
     sujets = [Sujet(clashs=p, mobile=orienter(p[0])[0]) for p in paquets.values()]
-    sujets.sort(key=lambda s: (TRIS.index(s.tri), -len(s.clashs), s.lots, s.titre))
+    sujets.sort(key=lambda s: (TRIS.index(s.tri), -len(s.clashs), -(s.penetration_mm or 0), s.lots, s.titre))
     return sujets
 
 
@@ -732,13 +786,16 @@ def ecrire_excel(chemin, sujets, bilan, alertes, source):
                "Niveau": c.niveau, "Repère": c.repere,
                "X (m)": c.point and round(c.point[0], 3), "Y (m)": c.point and round(c.point[1], 3),
                "Z (m)": c.point and round(c.point[2], 3),
-               "Élément 1": c.a.nom, "ID 1": c.a.id, "Fichier 1": c.a.fichier,
-               "Élément 2": c.b.nom, "ID 2": c.b.id, "Fichier 2": c.b.fichier,
+               "Lot 1": c.a.lot, "Élément 1": c.a.nom, "ID 1": c.a.id,
+               "Calque 1": c.a.calque, "Fichier 1": c.a.fichier,
+               "Lot 2": c.b.lot, "Élément 2": c.b.nom, "ID 2": c.b.id,
+               "Calque 2": c.b.calque, "Fichier 2": c.b.fichier,
                "Clé": c.cle, "GUID": c.guid} for s in sujets for c in s.clashs]
     colonnes = ["N°", "Test", "Clash", "Groupe Navisworks", "Statut Navisworks", "Distance (mm)", "Niveau", "Repère",
-                "X (m)", "Y (m)", "Z (m)", "Élément 1", "ID 1", "Fichier 1", "Élément 2", "ID 2", "Fichier 2",
+                "X (m)", "Y (m)", "Z (m)", "Lot 1", "Élément 1", "ID 1", "Calque 1", "Fichier 1",
+                "Lot 2", "Élément 2", "ID 2", "Calque 2", "Fichier 2",
                 "Clé", "GUID"]
-    tableau("Détail", colonnes, detail, [8, 24, 12, 18, 12, 11, 14, 12, 10, 10, 10, 34, 12, 26, 34, 12, 26, 40, 38])
+    tableau("Détail", colonnes, detail, [8, 24, 12, 18, 12, 11, 14, 12, 10, 10, 10, 12, 34, 12, 14, 26, 12, 34, 12, 14, 26, 40, 38])
     # Onglet masqué : de quoi reconnaître un sujet sorti ou non recontrôlé s'il revient.
     memoire = [{"N°": a.numero, "Test": test, "Clé": cle, "GUID": guid}
                for a in bilan.sortis + bilan.historique + bilan.non_controles for test, cle, guid in sorted(a.traces)]
@@ -765,8 +822,8 @@ def ecrire_compte_rendu(chemin, sujets, bilan, source):
         f"{sum(s.tri_final == RESERVATION for s in actifs)} réservation(s) à prévoir, "
         f"dont {sum(s.etat == NOUVEAU for s in actifs)} nouveau(x).")
 
-    entetes = ["N°", "Sujet", "Avec", "Niveau", "Repère", "Clashs", "État", "Commentaire"]
-    largeurs = [1.6, 8.2, 1.8, 2.4, 3.0, 2.3, 2.2, 4.6]
+    entetes = ["N°", "Sujet", "Avec", "Niveau", "Repère", "Clashs", "Enfoncement", "État", "Commentaire"]
+    largeurs = [1.5, 7.4, 1.8, 2.0, 3.0, 2.2, 2.4, 2.0, 3.8]
     for lot in sorted({l for s in actifs for l in s.lots}):
         doc.add_heading(f"Lot {lot}", 1)
         for tri, titre in ((ARBITRER, "À arbitrer"), (RESERVATION, "Réservations à prévoir")):
@@ -786,7 +843,8 @@ def ecrire_compte_rendu(chemin, sujets, bilan, source):
                     avec = " / ".join(x for x in s.lots if x != lot) or lot
                     cellules = t.add_row().cells
                     nombre = l["Clashs"] if l["Clashs avant"] in (None, l["Clashs"]) else f"{l['Clashs']} (avant {l['Clashs avant']})"
-                    valeurs = [l["N°"], l["Sujet"], avec, l["Niveau"], l["Repère"], nombre, l["État"], l["Commentaire"]]
+                    valeurs = [l["N°"], l["Sujet"], avec, l["Niveau"], l["Repère"], nombre,
+                               f"{s.penetration_mm} mm" if s.penetration_mm else "", l["État"], l["Commentaire"]]
                 for cellule, valeur, largeur in zip(cellules, valeurs, largeurs):
                     cellule.text, cellule.width = "" if valeur is None else str(valeur), Cm(largeur)
             if len(du_lot) > MAX_LIGNES_WORD:
@@ -812,7 +870,7 @@ def ecrire_compte_rendu(chemin, sujets, bilan, source):
 
 def analyser(rapport, regles, precedent=None):
     """Chaîne complète. Renvoie (sujets, bilan, alertes)."""
-    clashs, tests, alertes = lire_rapport(rapport, regles.get("lots", {}))
+    clashs, tests, alertes = lire_rapport(rapport, regles)
     # Un clash marqué « résolu » dans Navisworks n'est plus à traiter.
     actifs = [c for c in clashs if c.statut != "resolved"]
     resolus = {x for c in clashs if c.statut == "resolved" for x in (c.cle, c.guid) if x}

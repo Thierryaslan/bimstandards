@@ -279,3 +279,63 @@ def test_exemple_a_jour():
     """Les XML livrés correspondent au générateur."""
     for nom, contenu in (("semaine-1", ex.semaine1()), ("semaine-2", ex.semaine2())):
         assert (ICI.parent / "exemple" / f"{nom}.xml").read_text(encoding="utf-8") == contenu
+
+
+# --- export minimal : sans chemin d'élément, lots donnés seulement par les jeux de sélection du test
+
+def objet(ident, nom, calque):
+    return (f"<clashobject><objectattribute><name>ID d'élément</name><value>{ident}</value></objectattribute>"
+            f"<layer>{calque}</layer><smarttags><smarttag><name>Elément Nom</name><value>{nom}</value></smarttag>"
+            "<smarttag><name>Elément Type</name><value>Solide</value></smarttag></smarttags></clashobject>")
+
+
+def ligne(balise, n, a, b, d=-0.05):
+    return (f'<{balise} name="{n}" guid="g-{n}" status="new" distance="{d}"><clashpoint><pos3f x="{n}0" y="1" z="2"/>'
+            f"</clashpoint><gridlocation>A-F 02 : RDC</gridlocation><clashobjects>{a}{b}</clashobjects></{balise}>")
+
+
+GAUCHE, DROITE = "lcop_selection_set_tree/X/MAQ CVC", "lcop_selection_set_tree/X/MAQ FLS;lcop_selection_set_tree/X/MAQ PLB;lcop_selection_set_tree/X/MAQ ELE"
+
+
+def rapport_minimal(droite=DROITE):
+    lignes = [ligne("clashgroup", 1, objet(11, "Acier inoxydable", "RDC"), objet(21, "Chemin de câbles avec raccords", "N0")),
+              ligne("clashgroup", 2, objet(12, "AR", "RDC"), objet(22, "DER_CFO_ECL_DALLE", "N0")),
+              ligne("clashresult", 3, objet(12, "AR", "RDC"), objet(23, "PVC", "BIM_N0")),
+              ligne("clashresult", 4, objet(13, "AS", "RDC"), objet(24, "Isolation - Laine", "BIM_N0"))]
+    return ex.xml_rapport([ex.xml_test("CVC vs PLB ELE", lignes, gauche=GAUCHE, droite=droite)])
+
+
+def test_lots_deduits_des_jeux_de_selection(tmp_path):
+    sujets, _, alertes = analyser(tmp_path, rapport_minimal())
+    clashs = sorted((c for s in sujets for c in s.clashs), key=lambda c: c.guid)
+    assert [c.a.lot for c in clashs] == ["CVC"] * 4
+    assert [c.b.lot for c in clashs] == ["ELE", "ELE", "FLS ou PLB ou ELE", "FLS ou PLB ou ELE"]
+    assert [c.b.famille for c in clashs] == ["cable", "reseau", "reseau", "calorifuge"]
+    assert {c.raison for c in clashs} == {"Deux réseaux au même endroit"}
+    assert {c.niveau for c in clashs} == {"RDC"} and clashs[0].repere == "A-F 02"
+    texte = " ".join(alertes)
+    assert "2 groupe(s)" in texte and "Chemin des éléments absent" in texte and "Calque « BIM_N0 » : 2" in texte
+    assert "nature non reconnue" not in texte
+
+
+def test_calque_precise_le_lot_sans_perdre_le_suivi(tmp_path):
+    s1 = lancer(tmp_path, rapport_minimal(), "s1")
+    texte = t.REGLES_PAR_DEFAUT.read_text(encoding="utf-8").replace('# "NIV_R1" = "PLB"', '"BIM_N0" = "PLB"\n"RDC" = "ELE"')
+    (tmp_path / "projet.toml").write_text(texte, encoding="utf-8")
+    s2 = lancer(tmp_path, rapport_minimal(), "s2", "--precedent", s1, "--regles", tmp_path / "projet.toml")
+    assert {l["État"] for l in lire(s2)} == {t.PERSISTANT}
+    # Le calque ne contredit jamais un côté du test qui n'a qu'un lot.
+    assert {l["Lot 1"] for l in lire(s2, "Détail")} == {"CVC"}
+    assert {l["Lot 2"] for l in lire(s2, "Détail")} == {"ELE", "PLB"}
+
+
+def test_jeu_de_selection_inconnu_ne_donne_pas_de_lot(tmp_path):
+    sujets, _, alertes = analyser(tmp_path, rapport_minimal(DROITE + ";lcop_selection_set_tree/X/MAQ ZZZ"))
+    assert {c.b.lot for s in sujets for c in s.clashs} == {t.LOT_INCONNU}
+    assert any("calque BIM_N0" in a for a in alertes)
+
+
+def test_lot_non_declare_refuse(tmp_path):
+    (tmp_path / "r.toml").write_text('[lots]\nCVC = ["CVC"]\n[calques]\nA = "PLOMB"\n', encoding="utf-8")
+    with pytest.raises(SystemExit, match="PLOMB"):
+        t.charger_regles(tmp_path / "r.toml")

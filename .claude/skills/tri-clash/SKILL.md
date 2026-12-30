@@ -37,6 +37,9 @@ même façon ; ton rôle est de préparer les entrées, de lire le résultat ave
    Il affiche les sujets, ce qui est sorti de la liste et les points à vérifier : pas besoin de relire l'Excel.
 4. **Traite les lignes « À vérifier ».** Un lot non reconnu ou un élément de nature inconnue fausse le tri. Propose
    l'ajout qui manque dans les règles, puis relance. Ne devine pas un lot : demande.
+   Le lot vient du nom du fichier, sinon du jeu de sélection du test (`MAQ CVC`), sinon du calque. S'il reste
+   « FLS ou PLB ou ELE », donne à la personne le nom du calque et ce qu'on y trouve, puis range sa réponse dans
+   `[calques]`. Des groupes exportés sur une seule ligne cachent des clashs : dis-le, et propose de refaire l'export.
 5. **Relis avant de présenter.** Regarde quelques sujets de chaque tri, et tous les motifs « À ignorer » : un vrai conflit
    écarté coûte bien plus cher sur le chantier qu'un faux clash relu pour rien.
 6. **Présente l'essentiel** : nombre de clashs et de sujets, les sujets à arbitrer les plus lourds avec leur numéro, ce

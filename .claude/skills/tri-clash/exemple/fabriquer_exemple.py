@@ -30,8 +30,11 @@ def xml_clash(n, a, b, d, point=(0, 0, 0), niveau="R+1", grille="B-2", statut="a
             + "</clashobjects></clashresult>")
 
 
-def xml_test(nom, clashs, type_test="hard"):
-    return (f'<clashtest name={quoteattr(nom)} test_type="{type_test}" status="ok" tolerance="0.001">'
+def xml_test(nom, clashs, type_test="hard", gauche="", droite=""):
+    """gauche et droite : jeux de sélection du test, séparés par des points-virgules."""
+    cotes = "".join(f'<{c}><clashselection selfintersect="0" primtypes="1"><locator>{escape(l)}</locator>'
+                    f"</clashselection></{c}>" for c, l in (("left", gauche), ("right", droite)) if l)
+    return (f'<clashtest name={quoteattr(nom)} test_type="{type_test}" status="ok" tolerance="0.001">{cotes}'
             f'<summary total="{len(clashs)}"/><clashresults>{"".join(clashs)}</clashresults></clashtest>')
 
 

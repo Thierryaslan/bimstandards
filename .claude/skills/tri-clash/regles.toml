@@ -4,8 +4,11 @@
 [reglages]
 # Deux clashs plus proches que cette distance, sur le même mur ou la même poutre, forment un seul sujet.
 distance_regroupement_m = 0.5
+# Lots techniques : tout ce qu'ils contiennent est un réseau, même si l'export ne dit pas quoi.
+reseaux = ["CVC", "PLB", "ELE", "SPK", "FLS"]
 
-# Comment reconnaître le lot d'après le nom du fichier source (PROJET_CVC_R25.nwc -> CVC).
+# Comment reconnaître le lot d'après le nom du fichier source (PROJET_CVC_R25.nwc -> CVC)
+# ou, à défaut, d'après le jeu de sélection utilisé dans le test Navisworks (MAQ CVC -> CVC).
 # Un code de 4 lettres ou moins doit être isolé par un tiret, un espace, un point ou un _.
 [lots]
 STR = ["STR", "GO", "STRUCTURE", "BETON"]
@@ -14,12 +17,22 @@ CVC = ["CVC", "CVCD", "HVAC", "VENTILATION", "CHAUFFAGE"]
 PLB = ["PLB", "PLO", "PBS", "PLOMBERIE", "SANITAIRE"]
 ELE = ["ELE", "ELEC", "CFO", "CFA", "ELECTRICITE"]
 SPK = ["SPK", "SPRINKLER", "SPRINKLAGE"]
+FLS = ["FLS"]
+
+# Si un côté du test mélange plusieurs lots, le calque peut dire lequel. À remplir pour chaque projet.
+[calques]
+# "NIV_R1" = "PLB"
+
+# Dans ce même cas, certaines familles désignent le lot.
+[familles]
+cable = ["ELE"]
+gaine = ["CVC"]
 
 # Règles lues dans l'ordre : la première qui correspond s'applique.
 # Si aucune ne correspond, le clash est classé "À arbitrer" : rien n'est écarté par défaut.
 #
 # entre              : les deux familles d'éléments en conflit (l'ordre ne compte pas)
-#                      reseau (= gaine, canalisation, cable, calorifuge, equipement),
+#                      reseau (= gaine, canalisation, cable, calorifuge, equipement ou réseau de nature inconnue),
 #                      porteur (poutre, poteau, fondation), paroi (mur, sol, toit), cloison, plafond, autre
 # penetration_max_mm : seulement si l'enfoncement est inférieur ou égal à cette valeur (tests "dur")
 # mots / sauf_mots   : seulement si un de ces mots est présent / absent dans le nom des éléments

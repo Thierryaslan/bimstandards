@@ -2,6 +2,7 @@ _site
 .sass-cache
 # Données de projet : ne jamais les publier
 suivi-clash*.xlsx
+regles-projet*.toml
 compte-rendu-clash*.docx
 *.nwd
 *.nwf

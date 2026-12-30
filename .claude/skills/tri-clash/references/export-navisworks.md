@@ -6,7 +6,8 @@ Seule la version **Manage** a le Clash Detective. Les noms de menus peuvent vari
 2. Ouvre l'onglet **Rapport** (Report).
 3. Dans **Contenu** (Contents), coche au minimum :
    - ID de l'élément (Item ID)
-   - Chemin de l'élément (Item Path)
+   - Chemin de l'élément (Item Path) : le plus important. Sans lui, le rapport ne donne ni la maquette, ni la catégorie
+     Revit, et les éléments portent le nom de leur matériau (« Acier inoxydable »)
    - Nom du calque (Layer Name)
    - Emplacement du quadrillage (Grid Location)
    - Point de clash (Clash Point)
@@ -15,13 +16,15 @@ Seule la version **Manage** a le Clash Detective. Les noms de menus peuvent vari
 4. Dans les statuts à inclure, laisse **Nouveau, Actif, Révisé, Approuvé et Résolu**.
    Sans « Résolu », l'outil ne peut pas confirmer qu'un clash est réglé. Fais donc le rapport avant de cliquer sur
    **Compacter** (Compact), qui supprime les clashs résolus.
-5. Si des groupes existent, choisis d'inclure les clashs individuels, et pas seulement les en-têtes de groupe.
+5. Si des groupes existent, choisis d'inclure les clashs individuels, et pas seulement les en-têtes de groupe. Un
+   en-tête ne décrit qu'un seul clash du groupe : les autres seraient cachés, et le suivi d'une fois à l'autre faussé.
+   Des groupes faits par croisement de files mélangent aussi des sujets sans rapport. L'outil fait ses propres groupes.
 6. **Type de rapport** : tous les tests, combinés. **Format** : XML.
 7. Clique sur **Écrire le rapport** (Write Report).
 
 ## Conseils
 
 - Garde les mêmes noms de tests d'une fois à l'autre : ils servent à reconnaître les clashs.
-- Mets le code du lot dans le nom des fichiers : `PROJET_CVC_R25.nwc`.
+- Mets le code du lot dans le nom des fichiers (`PROJET_CVC_R25.nwc`) et des jeux de sélection (`MAQ CVC`).
 - Si les ID d'éléments manquent, vérifie que l'export NWC depuis Revit convertit les ID d'éléments.
 - « Exporter les tests de clash » donne aussi un XML, mais il contient les réglages et pas les résultats.
