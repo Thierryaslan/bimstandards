@@ -114,6 +114,8 @@ namespace SyntheseTrous
         public const string Signature = "SyntheseTrous.Clash";
         public static bool EstNotreRepere(Element e) => e is DirectShape { ApplicationId: Signature };
 
+        public static IEnumerable<BuiltInCategory> CategoriesControlees => Categories;
+
         public static bool EstEpais(BuiltInCategory c) => Epaisses.Contains(c);
 
         public static BuiltInCategory Categorie(Element e) => e.Category == null ? BuiltInCategory.INVALID : (BuiltInCategory)Lecture.Numero(e.Category.Id);

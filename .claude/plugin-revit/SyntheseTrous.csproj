@@ -15,7 +15,7 @@
     <Nullable>enable</Nullable>
     <PlatformTarget>x64</PlatformTarget>
     <DebugType>none</DebugType>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
     <Product>Synthèse : clashs et trous</Product>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -25,6 +25,9 @@
     <Compile Remove="essais*/**;obj/**;bin/**" />
     <EmbeddedResource Include="icone.png" LogicalName="icone.png" />
     <EmbeddedResource Include="icone-clashs.png" LogicalName="icone-clashs.png" />
+    <EmbeddedResource Include="icone-afficher.png" LogicalName="icone-afficher.png" />
+    <EmbeddedResource Include="icone-retirer.png" LogicalName="icone-retirer.png" />
+    <Reference Include="System.IO.Compression" Condition="'$(TargetFramework)' == 'net48'" />
     <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(Api)" />
     <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(Api)" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" Condition="'$(TargetFramework)' == 'net48'" />

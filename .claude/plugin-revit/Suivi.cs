@@ -159,7 +159,9 @@ namespace SyntheseTrous
         /// <summary>Les maquettes dont un objet du suivi peut venir. « sure » : le nom correspond, à l'indice ou au nom d'utilisateur près.</summary>
         (List<Maquette> Maquettes, bool Sure) Origines(string fichier)
         {
-            var memes = fichier == "" ? [] : maquettes.Where(m => Memoire.MemeMaquette(m.Nom, fichier)).ToList();
+            static string Nu(string nom) => nom.Split([" : "], StringSplitOptions.None)[0].Replace(".rvt", "");
+            var memes = maquettes.Where(m => Nu(m.Nom).Equals(Nu(fichier), StringComparison.OrdinalIgnoreCase)).ToList();
+            if (memes.Count == 0 && fichier != "") memes = maquettes.Where(m => Memoire.MemeMaquette(m.Nom, fichier)).ToList();
             return memes.Count > 0 ? (memes, true) : ([ouverte], false);
         }
 

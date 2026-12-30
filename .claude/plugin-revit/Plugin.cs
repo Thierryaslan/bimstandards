@@ -37,6 +37,11 @@ namespace SyntheseTrous
             Ajouter("Clashs", typeof(DetecterClashs), "Détecter\nles clashs", "icone-clashs.png",
                     "Cherche les conflits entre les maquettes en lien, sans passer par Navisworks. Ne modifie rien.",
                     "À lancer dans la maquette de synthèse. Crée un fichier à donner à Claude, avec les trous et les réservations de la structure.");
+            Ajouter("Clashs", typeof(AfficherClashs), "Afficher\nles clashs", "icone-afficher.png",
+                    "Pose un repère à l'endroit de chaque clash du suivi Excel, et ouvre la liste pour passer de l'un à l'autre.",
+                    "À lancer dans la maquette où tu modifies les réseaux. Ajoute seulement les repères et une vue 3D. Ne modifie aucun réseau.");
+            Ajouter("Clashs", typeof(RetirerReperes), "Retirer\nles repères", "icone-retirer.png",
+                    "Retire tous les repères de clash et leur vue 3D. À faire avant de diffuser la maquette.", "Les réseaux ne changent pas.");
             Ajouter("Réservations", typeof(ListerTrous), "Lister\nles trous", "icone.png",
                     "Liste les trous des murs, dalles, radiers et toits de la maquette ouverte, et les réservations posées mais pas percées. Ne modifie rien.",
                     "Avec un mur ou une dalle déjà sélectionné, affiche seulement ses trous, sans créer de fichier.");

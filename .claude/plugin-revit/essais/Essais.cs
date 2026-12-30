@@ -397,6 +397,9 @@ cable.Forme = () => [Pave(9, 9, 1.3, 0.3, 0.5, 0.1)];
 Verifier("réseau déjà déplacé : toujours sélectionné", Choix(endroits[2]), "801 804");
 endroits[2].Objets = [("PRJ_CVC_R25.rvt", 804), ("PRJ_ELE_R03.rvt", 99)];
 Verifier("ID d'un ancien fichier : retrouvé par la position, pas par l'ID", Choix(endroits[2]), "801");
+// Un lien « PRJ_SYN_ARC » ressemble à la maquette ouverte « PRJ_SYN » : le même ID y désigne un autre objet.
+var voisin = new Localisation([ensemble[0], new Maquette(structure, "PRJ_SYN_ARC.rvt : 7 : a", new Transform())]);
+Verifier("nom exact d'abord", $"[{string.Join(" ", voisin.Reseaux(new Endroit { Place = new(50, 50, 50), Objets = [("PRJ_SYN_ARC.rvt", 801)] }).Select(x => x.Id.Value))}] {voisin.Reseaux(new Endroit { Objets = [("PRJ_SYN.rvt", 801)] }).Count}", "[] 1");
 if (args.Length > 3)
 {
     var vrai = Suivi.Lire(args[3]).SelectMany(s => s.Endroits).ToList();
