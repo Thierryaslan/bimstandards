@@ -4,8 +4,13 @@ Le plugin **Détecter les clashs** compare les maquettes en lien dans la maquett
 lit comme celui de Navisworks. Plus d'export NWC ni de rapport à refaire à la main. Il ne modifie rien : sa commande est déclarée en
 lecture seule. Il est dans le même zip que « Lister les trous » : l'installation et le choix de l'onglet sont dans `trous-revit.md`.
 
-**Il a tourné une fois dans un vrai Revit**, entre réseaux seulement, sur une partie de niveau et avec d'autres indices que Navisworks.
-Tant que ses résultats n'ont pas été comparés à ceux de Navisworks sur les mêmes indices, présente-les comme un essai.
+**Il a été comparé à Navisworks sur un vrai projet**, sur un niveau, un lot réseau contre la structure : 117 des 119 clashs de Navisworks
+retrouvés, et aucun en plus dans le volume commun aux deux. Les indices n'étaient pas les mêmes, donc les deux clashs restants ne
+sont pas expliqués. Contre l'architecture et la charpente métallique, il n'a pas encore été comparé.
+
+Pour comparer les deux, ne te fie pas aux seuls ID : Navisworks donne souvent celui d'un morceau imbriqué (coude, linteau d'une
+fenêtre), le plugin celui de l'élément. Compare aussi la position. Regarde également si les deux couvrent le même volume : le
+plugin lit les planchers du bas et du haut du niveau, qu'une maquette Navisworks découpée par zone peut ne pas contenir.
 
 ## Lancer
 

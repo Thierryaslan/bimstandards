@@ -97,6 +97,13 @@ def test_un_appareil_qui_touche_tout_est_signale(tmp_path):
     assert not any("cause" in a for a in t.analyser(EXEMPLE, REGLES)[2])
 
 
+def test_un_reseau_qui_touche_le_bord_d_un_trou(tmp_path):
+    trou = '"trous":[{"forme":"rectangulaire","largeur_mm":600,"hauteur_mm":600,"traversant":true,"contour":[[6.9,5,0.4],[7.5,5,0.4],[7.5,5,1],[6.9,5,1]]}]'
+    r = variante(tmp_path, "bord.xml", (r'(\[0,5,3\]\]\]),"trous":\[\]', r"\1," + trou))
+    (clash,), = [s.clashs for s in t.analyser(r, REGLES)[0] if s.elements[0][0].id == "705"]
+    assert clash.trou == t.TROU_FAUX and "600 x 600" in clash.trou_detail
+
+
 def test_hors_de_la_zone_n_est_pas_regle(tmp_path):
     precedent = suivi(tmp_path)
     vide = [(r"(?s)<clashresults>.*?</clashresults>", "<clashresults/>")]

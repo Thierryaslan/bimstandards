@@ -765,6 +765,8 @@ def comparer_trous(clashs, listes, revit=False):
                                 "trous": [{**t, "contour": placer(t["contour"], repere)} for t in paroi["trous"]]}
             enfoncement = max(0.0, -(c.distance_mm or 0) / 1000)
             c.trou, c.trou_detail = etat_du_trou(c.point, enfoncement, places[y.id])
+            if revit and c.trou == TROU_PRESENT and (c.passage or {}).get("traverse") != "oui":
+                c.trou = TROU_FAUX  # le plugin lit la paroi avec ses trous : s'il voit un contact dans un trou, c'est que le réseau en touche le bord
             c.trou, c.trou_detail = etat_reservation(c.point, enfoncement, c.trou, posees) or (c.trou, c.trou_detail)
             traites.add(id(c))
         fichiers = Counter(y.fichier for c, y, _ in lus if id(c) in traites and y.fichier)
