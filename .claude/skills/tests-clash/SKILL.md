@@ -20,8 +20,9 @@ conflit, et tri-clash n'a plus rien à deviner.
    python <dossier du skill>/scripts/generer_tests.py --lire <...>/export.xml
    ```
 
-   Sinon, demande les noms. N'invente pas un jeu : un test qui vise un jeu absent ou vide risque d'afficher 0 clash, et
-   0 clash se lit comme « tout va bien ».
+   Sinon, demande une capture de l'onglet **Sélectionner** du Clash Detective, avec les dossiers ouverts : elle montre les
+   noms **et** les dossiers, qui comptent autant. N'invente ni un jeu ni son dossier : Navisworks importe sans rien dire un test dont
+   le jeu est introuvable, avec une sélection vide. Il affiche alors 0 clash, qui se lit comme « tout va bien ».
 2. **Fais la copie du projet.** Copie `tests-types.toml` en `tests-projet.toml` à côté des fichiers du projet, et modifie
    seulement la copie : `dossier`, `[jeux]`, puis les familles si besoin. Laisse vide un jeu que tu ne connais pas : ses
    tests passent « en attente » et restent visibles dans la matrice.

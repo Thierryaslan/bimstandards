@@ -28,9 +28,9 @@ def xml(tmp_path, c):
 
 def test_matrice_fournie(tmp_path):
     tests = g.lister_tests(config(tmp_path, TYPES))
-    assert len(tests) == 5 + 10 + 5 and all(t.pret for t in tests)
-    assert len({t.nom for t in tests}) == 20
-    assert len({frozenset((t.gauche, t.droite)) for t in tests}) == 20  # aucune paire en double
+    assert len(tests) == 10 + 10 + 5 and all(t.pret for t in tests)
+    assert len({t.nom for t in tests}) == 25
+    assert len({frozenset((t.gauche, t.droite)) for t in tests}) == 25  # aucune paire en double
     assert [t.priorite for t in tests] == sorted(t.priorite for t in tests)
 
 

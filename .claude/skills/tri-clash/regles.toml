@@ -15,6 +15,7 @@ reseaux = ["CVC", "PLB", "ELE", "SPK", "FLS"]
 # Un code de 4 lettres ou moins doit être isolé par un tiret, un espace, un point ou un _.
 [lots]
 STR = ["STR", "GO", "STRUCTURE", "BETON"]
+CM = ["CM", "CHARPENTE"]
 ARC = ["ARC", "ARCH", "ARCHI", "ARCHITECTE", "ARCHITECTURE"]
 CVC = ["CVC", "CVCD", "HVAC", "VENTILATION", "CHAUFFAGE"]
 PLB = ["PLB", "PLO", "PBS", "PLOMBERIE", "SANITAIRE"]

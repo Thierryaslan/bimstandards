@@ -21,10 +21,17 @@ Seule la version **Manage** a le Clash Detective. Les noms de menus peuvent vari
 3. Clique sur **Tout mettre à jour**.
 4. Un test à 0 clash est suspect tant que tu n'as pas vérifié que ses deux jeux contiennent des éléments.
 
+## Si aucun jeu n'est choisi d'un côté
+
+Le nom ou le dossier du jeu ne correspond pas. Navisworks importe quand même le test, sans message. Corrige le chemin dans
+`tests-projet.toml`, supprime les tests vides dans Navisworks, puis réimporte.
+
 ## Si un jeu manque
 
 Un jeu de recherche se met à jour tout seul quand une maquette change d'indice ; un jeu de sélection simple garde une liste
-figée. Préfère donc un jeu de recherche par lot :
+figée. Dans la liste, un jeu de recherche porte des jumelles, un jeu de sélection simple un rond bleu. Un jeu figé peut
+se vider quand le nom d'une maquette change, par exemple avec une date, et il ne s'exporte pas en XML : seuls ses dossiers
+le sont. Préfère donc un jeu de recherche par lot :
 
 1. **Rechercher des éléments**, avec une condition sur le nom du fichier du lot, par exemple « contient » `_CVC_`.
 2. Lance la recherche et vérifie la sélection.

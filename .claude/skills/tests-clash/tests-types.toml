@@ -17,6 +17,7 @@ ignorer = ["accrochage"]
 # Un jeu rangé dans un autre dossier s'écrit avec son chemin complet : "PROJET/STRUCTURE/MAQ STR".
 [jeux]
 STR = "MAQ STR"
+CM = "MAQ CM"
 ARC = "MAQ ARC"
 CVC = "MAQ CVC"
 PLB = "MAQ PLB"
@@ -33,9 +34,9 @@ FLS = "MAQ FLS"
 nom = "Réseaux / structure"
 priorite = 1
 gauche = ["CVC", "PLB", "ELE", "SPK", "FLS"]
-droite = ["STR"]
+droite = ["STR", "CM"]
 type = "dur"
-cherche = "Traversées de voiles et de dalles sans réservation, réseaux dans une poutre ou un poteau"
+cherche = "Traversées de voiles et de dalles sans réservation, réseaux dans une poutre, un poteau ou la charpente métallique"
 
 [[familles]]
 nom = "Réseaux entre eux"
