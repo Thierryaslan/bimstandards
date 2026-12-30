@@ -20,6 +20,8 @@ namespace SyntheseTrous
     {
         public readonly P Origine = origine, X = x, Y = y;
         public P Placer(P p) => Origine + X * p.X + Y * p.Y + new P(0, 0, p.Z);
+        /// <summary>L'inverse de Placer.</summary>
+        public P Retrouver(P q) { var d = q - Origine; return new P(d.Scalaire(X), d.Scalaire(Y), d.Z); }
     }
 
     /// <summary>Lit la maquette. Ne la modifie jamais.</summary>
@@ -41,6 +43,13 @@ namespace SyntheseTrous
             id.IntegerValue;
 #else
             id.Value;
+#endif
+
+        public static ElementId Id(long numero) =>
+#if REVIT2023
+            new((int)numero);
+#else
+            new(numero);
 #endif
 
         public static List<Element> Chercher(Document doc, ICollection<ElementId>? parmi = null) =>

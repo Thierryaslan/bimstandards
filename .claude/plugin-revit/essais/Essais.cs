@@ -279,6 +279,7 @@ var copie = new Document { Title = "PRJ_SYN", Elements = [
     new MEPSystemType { Id = new(52), Name = "EU", SystemClassification = MEPSystemClassification.Sanitary },
     new RevitLinkInstance { Id = new(31), Name = "PRJ_STR_R12.rvt : 4 : emplacement <Non partagé>", Lien = structure },
 ] };
+copie.ActiveProjectLocation.Calcul = p => new ProjectPosition { EastWest = 1000 / Pied + p.X * c30 - p.Y * s30, NorthSouth = 500 / Pied + p.X * s30 + p.Y * c30, Elevation = p.Z + 50 / Pied }; // coordonnées partagées décalées et tournées
 T Copier<T>(T e, long id, BuiltInCategory type, string categorie, long typeId, Solid s, long systeme = 0) where T : Element
 {
     e.LevelId = new(1);
@@ -328,6 +329,80 @@ Verifier("lot en double", string.Join(", ", Decoupage.EnDouble([.. lots, (maquet
 string Partie(string titre, string nature) => titre + Decoupage.Separateur + nature;
 Verifier("souvenir d'une partie", $"{Memoire.MemeMaquette(Partie("PRJ_SYN_01", "gaines"), Partie("PRJ_SYN_02", "gaines"))} {Memoire.MemeMaquette(Partie("PRJ_SYN_01", "gaines"), Partie("PRJ_SYN_01", "électricité"))} {Memoire.MemeMaquette(Partie("PRJ_SYN_01", "gaines"), "PRJ_SYN_01")}", "True False False");
 Verifier("séparation retenue", $"{Decoupage.Choisir(modes, [])} {Decoupage.Choisir(modes, [["1", "0", "SYN", "PRJ_SYN"], ["1", "0", "CVC", modes[0].Parties[0].Nom]])} {Decoupage.Choisir(modes, [["1", "0", "CVC", modes[0].Parties[0].Nom], ["1", "0", "SYN", "PRJ_SYN"]])}", "0 1 0");
+
+
+// --- Le suivi Excel, tel qu'Excel l'enregistre : textes partagés, texte à plusieurs polices, cases vides absentes
+string Classeur(bool chemins, params (string Onglet, string[][] Lignes)[] onglets)
+{
+    var chemin = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".xlsx");
+    using var zip = System.IO.Compression.ZipFile.Open(chemin, System.IO.Compression.ZipArchiveMode.Create);
+    void Ecrire(string nom, string contenu) { using var w = new StreamWriter(zip.CreateEntry(nom).Open()); w.Write(contenu); }
+    const string N = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+    var textes = new List<string>();
+    string Case(string v, int i, int j)
+    {
+        if (v == "") return "";
+        var ou = $"{(char)('A' + j)}{i + 1}";
+        if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) return $"<c r=\"{ou}\"><v>{v}</v></c>";
+        if (v.StartsWith("!")) return $"<c r=\"{ou}\" t=\"inlineStr\"><is><t>{v.Substring(1)}</t></is></c>";
+        textes.Add(v);
+        return $"<c r=\"{ou}\" s=\"3\" t=\"s\"><v>{textes.Count - 1}</v></c>";
+    }
+    for (var k = 0; k < onglets.Length; k++)
+        Ecrire($"xl/worksheets/sheet{k + 1}.xml", $"<worksheet {N}><sheetData>{string.Concat(onglets[k].Lignes.Select((l, i) => $"<row r=\"{i + 1}\">{string.Concat(l.Select((v, j) => Case(v, i, j)))}</row>"))}</sheetData></worksheet>");
+    Ecrire("xl/workbook.xml", $"<workbook {N}><sheets>{string.Concat(onglets.Select((o, k) => $"<sheet name=\"{o.Onglet}\" sheetId=\"{k + 1}\" r:id=\"rId{k + 5}\"/>"))}</sheets></workbook>");
+    Ecrire("xl/_rels/workbook.xml.rels", $"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{string.Concat(onglets.Select((_, k) => $"<Relationship Id=\"rId{k + 5}\" Target=\"{(chemins ? "/xl/" : "")}worksheets/sheet{k + 1}.xml\"/>"))}</Relationships>");
+    Ecrire("xl/sharedStrings.xml", $"<sst {N}>{string.Concat(textes.Select(t => t.Contains('|') ? $"<si><r><t>{t.Split('|')[0]}</t></r><r><t xml:space=\"preserve\">{t.Split('|')[1]}</t></r></si>" : $"<si><t>{t}</t></si>"))}</sst>");
+    return chemin;
+}
+string[] entete = ["N°", "Tri proposé", "Tri validé", "Sujet", "Lots", "Trou dans Revit", "Responsable", "Commentaire"];
+string[] enteteDetail = ["N°", "Distance (mm)", "Niveau", "Repère", "X (m)", "Y (m)", "Z (m)", "ID 1", "Fichier 1", "ID 2", "Fichier 2"];
+foreach (var chemins in new[] { true, false })
+{
+    var classeur = Classeur(chemins, ("Résumé", [["Suivi des clashs"]]),
+        ("Sujets", [entete, ["S-001", "À arbitrer", "", "Gaine / Poutre", "CVC / STR", "", "", "Baisser |la gaine"], ["S-002", "À arbitrer", "Réservation", "Tube / Voile", "PLB / STR", "", "Paul", ""],
+                    ["S-003", "Réservation", "À ignorer", "x", "ELE / STR"], ["S-004", "À arbitrer", "", "Sans position", "CVC / PLB"]]),
+        ("Sujets ARC", [entete, ["S-005", "!À arbitrer", "", "Gaine / Cloison", "CVC / ARC"]]),
+        ("Sortis", [entete, ["S-900", "À arbitrer", "", "Ancien", "CVC / STR"]]),
+        ("Détail", [enteteDetail, ["S-001", "-20", "RDC", "A-1", "10", "20", "3.5", "!701", "PRJ_CVC.rvt", "501", "PRJ_STR.rvt"], ["S-001", "-80.5", "RDC", "A-2", "10.2", "20", "3.5", "702", "PRJ_CVC.rvt", "501", "PRJ_STR.rvt"],
+                    ["S-001", "-10", "R+1", "B-2", "15", "20", "3.5", "703", "PRJ_CVC.rvt", "501", "PRJ_STR.rvt"], ["S-002", "", "", "", "1", "2", "3", "", "PRJ_PLB.rvt", "502", ""], ["S-005", "-5", "", "", "1", "2", "3", "7", "", "8", ""], ["S-004", "-5", "", "", "", "", "", "7", "", "8", ""]]));
+    // Excel garde le fichier ouvert pendant qu'on le lit
+    using var excel = new FileStream(classeur, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+    var lus = Suivi.Lire(classeur);
+    Verifier("sujets lus", string.Join(" | ", lus.Select(s => $"{s.Numero} {s.Tri} {s.Titre} {s.Lots} {s.Responsable} {s.Commentaire} [{s.APart}] {s.Endroits.Count}")),
+        "S-001 À arbitrer Gaine / Poutre CVC / STR  Baisser la gaine [] 2 | S-002 Réservation Tube / Voile PLB / STR Paul  [] 1 | S-003 À ignorer x ELE / STR   [] 0 | S-004 À arbitrer Sans position CVC / PLB   [] 0 | S-005 À arbitrer Gaine / Cloison CVC / ARC   [ARC] 1");
+    Verifier("un repère par endroit, au plus enfoncé", string.Join(" | ", lus[0].Endroits.Select(e => $"{e.Numero} {e.Files} {e.Niveau} {e.EnfoncementMm} {e.Point.X} {string.Join(",", e.Objets.Select(o => $"{o.Fichier}#{o.Id}"))}")),
+        "S-001 · 1/2 A-2 RDC 81 10,2 PRJ_CVC.rvt#702,PRJ_STR.rvt#501,PRJ_CVC.rvt#701 | S-001 · 2/2 B-2 R+1 10 15 PRJ_CVC.rvt#703,PRJ_STR.rvt#501");
+}
+string Refus(string chemin) { try { Suivi.Lire(chemin); return "lu"; } catch (InvalidDataException e) { return e.Message; } }
+Verifier("un autre classeur est refusé", Refus(Classeur(true, ("Feuil1", [["a"]]))), "Ce classeur n'est pas un suivi des clashs : il manque les onglets Sujets et Détail.");
+var pasExcel = Path.GetTempFileName();
+Verifier("un fichier qui n'est pas un classeur est refusé", Refus(pasExcel), "Ce fichier n'est pas un classeur Excel (.xlsx) lisible.");
+
+// --- Retrouver les clashs dans la maquette ouverte
+var place = new Localisation(ensemble);
+Endroit Noter(Conflit c, P? decalage = null) => new() { Point = Lecture.Reperes(copie)["partage"].Placer(c.Contact.Point) + (decalage ?? new P()),
+    Objets = [("PRJ_SYN_paul.rvt", c.A.Element.Id.Value), (c.B.Maquette.Ouverte ? "PRJ_SYN_paul.rvt" : "PRJ_STR_R11.rvt", c.B.Element.Id.Value)] };
+var conflits = dansCopie.Tests.SelectMany(t => t.Conflits).ToList();
+var endroits = conflits.Select(c => Noter(c)).ToList();
+var (juste, bons, verifiables) = place.Caler(endroits);
+Verifier("clashs à leur place, coordonnées partagées", $"{juste} {bons}/{verifiables} {endroits.Zip(conflits, (e, c) => (e.Place - c.Contact.Point).Norme).All(d => d < 0.001)}", "True 4/4 True");
+Verifier("suivi d'un autre projet : rien n'est posé", place.Caler(conflits.Select(c => Noter(c, new P(300, 0, 0))).ToList()), (false, 0, 4));
+Verifier("suivi sans aucun objet connu", place.Caler([new Endroit { Point = new(1, 2, 3), Objets = [("PRJ_SYN.rvt", 123456)] }]), (false, 0, 0));
+string Choix(Endroit e) => string.Join(" ", place.Reseaux(e).Select(x => x.Id.Value).OrderBy(i => i));
+Verifier("réseaux d'un clash avec la structure", Choix(endroits[3]), "801");
+Verifier("les deux réseaux en conflit", Choix(endroits[2]), "801 804");
+var cable = copie.Elements.Find(e => e.Id.Value == 804)!;
+cable.Forme = () => [Pave(9, 9, 1.3, 0.3, 0.5, 0.1)];
+Verifier("réseau déjà déplacé : toujours sélectionné", Choix(endroits[2]), "801 804");
+endroits[2].Objets = [("PRJ_CVC_R25.rvt", 804), ("PRJ_ELE_R03.rvt", 99)];
+Verifier("ID d'un ancien fichier : retrouvé par la position, pas par l'ID", Choix(endroits[2]), "801");
+if (args.Length > 3)
+{
+    var vrai = Suivi.Lire(args[3]).SelectMany(s => s.Endroits).ToList();
+    var resultat3 = place.Caler(vrai);
+    Verifier("vrai suivi écrit par tri_clash.py", $"{resultat3} {string.Join(" ", vrai.Select(e => $"{e.Numero}:{Choix(e)}"))}", "(True, 3, 3) S-001:801 803 805 S-002:801 804 S-003:801");
+}
 
 var souvenir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "clashs.txt");
 Memoire.Ecrire(souvenir, [["1", "0", "CVC", "PRJ_CVC_R25"], ["0", "1", "STR", "PRJ_STR_R12"]]);

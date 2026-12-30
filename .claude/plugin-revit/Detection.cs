@@ -144,7 +144,7 @@ namespace SyntheseTrous
             new FilteredElementCollector(m.Doc).OfClass(typeof(Grid)).ToElements().OfType<Grid>().Where(g => g.Curve is Line)
                 .Select(g => (g.Name, m.Placer(g.Curve.GetEndPoint(0)), m.Placer(g.Curve.GetEndPoint(1)))).ToList()));
 
-        static (P Min, P Max)? Boite(Maquette m, Element e)
+        public static (P Min, P Max)? Boite(Maquette m, Element e)
         {
             if (e.get_BoundingBox(null) is not { } b) return null;
             return Maillage.Boite(from x in new[] { b.Min.X, b.Max.X } from y in new[] { b.Min.Y, b.Max.Y } from z in new[] { b.Min.Z, b.Max.Z }

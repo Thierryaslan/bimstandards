@@ -97,6 +97,7 @@ namespace Autodesk.Revit.DB
     public class RevitLinkInstance : Element { public Document? Lien; public Transform Position = new(); public Document? GetLinkDocument() => Lien; public Transform GetTotalTransform() => Position; }
     public class Application { public string VersionNumber = "2024"; }
     public class ElementMulticategoryFilter(ICollection<BuiltInCategory> c) { public ICollection<BuiltInCategory> Categories = c; }
+    public class BoundingBoxContainsPointFilter(XYZ p, double tolerance) { public XYZ Point = p; public double Tolerance = tolerance; }
     public enum StorageType { Integer, String }
     public record ForgeTypeId(string Nom);
     public static class SpecTypeId { public static class Boolean { public static ForgeTypeId YesNo = new("yesno"); } }
@@ -125,7 +126,7 @@ namespace Autodesk.Revit.DB
         public List<Workset> Worksets = [];
         public bool IsWorkshared => Worksets.Count > 0;
         public ProjectLocation ActiveProjectLocation = new();
-        public Element? GetElement(ElementId id) => Elements.Find(e => e.Id == id);
+        public Element? GetElement(ElementId id) { var e = Elements.Find(e => e.Id == id); if (e != null) e.Document = this; return e; }
     }
     public class FilteredElementCollector(Document doc, ICollection<ElementId>? ids = null)
     {
@@ -134,8 +135,10 @@ namespace Autodesk.Revit.DB
         public FilteredElementCollector OfClass(Type t) { classe = t; return this; }
         public FilteredElementCollector OfCategory(BuiltInCategory c) { categories = [c]; return this; }
         public FilteredElementCollector WherePasses(ElementMulticategoryFilter f) { categories = f.Categories; return this; }
+        XYZ? point;
+        public FilteredElementCollector WherePasses(BoundingBoxContainsPointFilter f) { point = f.Point; return this; }
         public FilteredElementCollector WhereElementIsNotElementType() => this;
-        public IList<Element> ToElements() => doc.Elements.Select(e => { e.Document = doc; return e; }).Where(e => (classe != null ? classe.IsInstanceOfType(e) : e is not (Level or Grid or ElementType or RevitLinkInstance) && categories.Contains(e.Type)) && (ids == null || ids.Contains(e.Id))).ToList();
+        public IList<Element> ToElements() => doc.Elements.Select(e => { e.Document = doc; return e; }).Where(e => (classe != null ? classe.IsInstanceOfType(e) : e is not (Level or Grid or ElementType or RevitLinkInstance) && (categories.Count == 0 || categories.Contains(e.Type))) && (ids == null || ids.Contains(e.Id)) && (point == null || e.get_BoundingBox(null) is { } b && point.X >= b.Min.X && point.X <= b.Max.X && point.Y >= b.Min.Y && point.Y <= b.Max.Y && point.Z >= b.Min.Z && point.Z <= b.Max.Z)).ToList();
     }
 }
 
