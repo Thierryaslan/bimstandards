@@ -4,9 +4,9 @@ Le plugin **Détecter les clashs** compare les maquettes en lien dans la maquett
 lit comme celui de Navisworks. Plus d'export NWC ni de rapport à refaire à la main. Il ne modifie rien : sa commande est déclarée en
 lecture seule. Il est dans le même zip que « Lister les trous » : l'installation et le choix de l'onglet sont dans `trous-revit.md`.
 
-**Il a été comparé à Navisworks sur un vrai projet**, sur un niveau, un lot réseau contre la structure : 117 des 119 clashs de Navisworks
-retrouvés, et aucun en plus dans le volume commun aux deux. Les indices n'étaient pas les mêmes, donc les deux clashs restants ne
-sont pas expliqués. Contre l'architecture et la charpente métallique, il n'a pas encore été comparé.
+**Il a été comparé à Navisworks sur un vrai projet**, sur un niveau et tous les lots : 288 des 307 clashs de Navisworks retrouvés, sans
+compter les volumes de pièces. Contre la structure seule, pour un lot réseau : 117 sur 119. Les maquettes avaient changé d'indice entre
+les deux, donc on ne sait pas si les 19 restants sont corrigés ou ratés. La charpente et l'architecture n'ont donné que 18 clashs à comparer.
 
 Pour comparer les deux, ne te fie pas aux seuls ID : Navisworks donne souvent celui d'un morceau imbriqué (coude, linteau d'une
 fenêtre), le plugin celui de l'élément. Compare aussi la position. Regarde également si les deux couvrent le même volume : le
@@ -33,12 +33,24 @@ Garde les noms de lots des tests Navisworks (`CVC`, `STR`...) : le test « CVC v
 - **Absent du rapport** : seul Navisworks le trouvait. À vérifier en premier, car le plugin a pu le rater.
 - **Non recontrôlé** : hors du niveau, de la zone de coupe ou des lots choisis. Ne dit rien.
 
+## Quand l'architecture donne des milliers de clashs
+
+L'architecte redessine souvent les objets des autres lots : le luminaire de l'électricien, le voile de la structure, la gaine technique.
+Dans l'ordre :
+
+1. **Mets-la à part** : `a_part = ["ARC"]` dans `[reglages]`. Ses sujets vont dans leur propre onglet, et le compte rendu reste lisible.
+2. **Dis ce que sont ses murs** : Revit les range tous dans « Murs ». Dans `[types]`, donne le début des noms de ses cloisons.
+3. **Écarte les doublons**, avec les règles d'exemple de `regles.toml` (`lot = "ARC"`, `meme_categorie = true`). Avant d'écarter son
+   béton, vérifie paroi par paroi que la structure en a une au même endroit, et garde les autres avec leur ID dans `sauf_mots`.
+4. **Annonce chaque motif écarté** avec son nombre de clashs, et demande confirmation. Un doublon mal repéré cache un vrai conflit.
+
 ## Ce que le rapport dit en plus
 
 | Dans l'onglet Détail | Sens |
 |---|---|
 | Traverse : oui | Le réseau traverse toute l'épaisseur du mur ou de la dalle : réservation |
 | Traverse : en partie | Une partie de sa section seulement touche : trou trop petit ou décalé, ou réseau qui longe la paroi |
+| Traverse : le long | Il est couché dans l'épaisseur sur plus d'un mètre : tuyau noyé dans une dalle, par exemple. Ce n'est pas une réservation |
 | Traverse : non | Il entre et s'arrête dedans, ou touche la surface |
 | Section du réseau, Axe | Taille du morceau de réseau en conflit et position de son axe : de quoi préremplir une demande de réservation |
 

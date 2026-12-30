@@ -8,6 +8,10 @@ distance_regroupement_m = 0.5
 distance_reseaux_m = 5
 # Lots techniques : tout ce qu'ils contiennent est un réseau, même si l'export ne dit pas quoi.
 reseaux = ["CVC", "PLB", "ELE", "SPK", "FLS"]
+# Lots dont les sujets vont dans un onglet à part, et pas dans le compte rendu. Utile quand l'architecture noie le reste.
+a_part = []
+# Nombre maximal de sujets par tableau dans le compte rendu Word, les plus enfoncés d'abord. L'Excel garde tout.
+lignes_compte_rendu = 100
 
 # Comment reconnaître le lot d'après le nom du fichier source (PROJET_CVC_R25.nwc -> CVC)
 # Un numéro de lot marche aussi : CVC = ["7010"] reconnaît PROJET_7010_R25.rvt.
@@ -32,6 +36,10 @@ FLS = ["FLS"]
 cable = ["ELE"]
 gaine = ["CVC"]
 
+# Nature d'un élément d'après un mot de son nom de type, quand Revit dit seulement « Murs ».
+[types]
+# cloison = ["CLOISON", "PLACO"]
+
 # Règles lues dans l'ordre : la première qui correspond s'applique.
 # Si aucune ne correspond, le clash est classé "À arbitrer" : rien n'est écarté par défaut.
 #
@@ -45,9 +53,13 @@ gaine = ["CVC"]
 #                      Un seuil de projet (« on ignore sous 40 mm ») se place donc APRÈS les traversées.
 # isolant_seul       : true = seulement un isolant dont ni le tuyau ni la gaine ne touche la même paroi à moins d'un mètre
 # traverse           : seulement avec le plugin Revit « Détecter les clashs », qui compare les volumes : "oui" = le réseau traverse
-#                      toute l'épaisseur, "en partie" = seule une partie de sa section touche, "non" = il entre et s'arrête dedans.
+#                      toute l'épaisseur, "en partie" = seule une partie de sa section touche, "non" = il entre et s'arrête dedans,
+#                      "le long" = il est couché dans l'épaisseur, sur plus d'un mètre.
 #                      Une règle avec ce champ ne s'applique jamais à un rapport de Navisworks, qui ne le dit pas.
 # mots / sauf_mots   : seulement si un de ces mots est présent / absent dans le nom des éléments
+# lot                : seulement si un des deux éléments est de ce lot. mots et sauf_mots ne regardent alors que cet élément.
+# meme_categorie     : true = les deux éléments ont la même catégorie Revit (deux luminaires, deux lavabos)
+# horizontal         : seulement avec le plugin Revit : true = le réseau est posé à plat, false = il monte ou il est court
 # test               : seulement si le nom du test Navisworks contient ce texte
 
 [[regles]]
@@ -81,7 +93,43 @@ nom = "Isolant seul dans la paroi : trou sans place pour l'isolant, ou contact"
 tri = "À arbitrer"
 entre = ["calorifuge", "paroi"]
 isolant_seul = true
-traverse = ["oui", "en partie", "non"]
+traverse = ["oui", "en partie", "non", "le long"]
+
+# L'architecte redessine souvent des objets d'autres lots : le même luminaire, le même voile. Exemples à adapter, sans les #.
+# Vérifie d'abord que la maquette structure contient bien ces parois au même endroit.
+
+# [[regles]]
+# nom = "Même appareil dessiné aussi par l'architecte"
+# tri = "À ignorer"
+# entre = ["equipement", "equipement"]
+# lot = "ARC"
+# meme_categorie = true
+
+# [[regles]]
+# nom = "Béton de l'architecte : déjà contrôlé avec la structure"
+# tri = "À ignorer"
+# entre = ["reseau", ["paroi", "porteur"]]
+# lot = "ARC"
+# mots = ["BETON"]
+# sauf_mots = ["ISOLANT"]
+
+[[regles]]
+nom = "Réseau à la même hauteur que le plafond"
+tri = "À arbitrer"
+entre = [["gaine", "canalisation", "cable", "calorifuge"], "plafond"]
+horizontal = true
+
+[[regles]]
+nom = "Réseau qui traverse un plafond"
+tri = "Réservation"
+entre = [["gaine", "canalisation", "cable", "calorifuge"], "plafond"]
+traverse = "oui"
+
+[[regles]]
+nom = "Réseau couché dans l'épaisseur du mur ou de la dalle"
+tri = "À arbitrer"
+entre = ["reseau", ["paroi", "cloison", "plafond"]]
+traverse = "le long"
 
 [[regles]]
 nom = "Une partie du réseau touche le bord : trou trop petit ou décalé, ou réseau qui longe la paroi"

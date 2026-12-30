@@ -134,3 +134,85 @@ def test_regle_traverse_mal_ecrite(tmp_path):
     chemin.write_text('[[regles]]\nnom = "x"\ntri = "Réservation"\ntraverse = "peut-être"\n', encoding="utf-8")
     with pytest.raises(SystemExit, match="traverse"):
         t.charger_regles(chemin)
+
+
+def avec_regles(dossier, *lignes, reglages=""):
+    """Les règles par défaut, avec des règles en plus au début."""
+    texte = t.REGLES_PAR_DEFAUT.read_text(encoding="utf-8")
+    texte = texte.replace("[[regles]]", "\n".join(lignes) + "\n\n[[regles]]", 1)
+    if reglages:
+        texte = texte.replace("a_part = []", reglages)
+    chemin = dossier / "regles.toml"
+    chemin.write_text(texte, encoding="utf-8")
+    return t.charger_regles(chemin)
+
+
+def test_regle_limitee_a_un_lot(tmp_path):
+    # « lot » : les mots ne visent que l'élément de ce lot. Le voile est STR, le réseau CVC.
+    regle = ["[[regles]]", 'nom = "essai"', 'tri = "À ignorer"', 'entre = ["reseau", "paroi"]', 'mots = ["Voile"]']
+    ignores = lambda lot: sum(s.raison == "essai" for s in t.analyser(EXEMPLE, avec_regles(tmp_path, *regle, f'lot = "{lot}"'))[0])
+    assert ignores("STR") and not ignores("CVC")
+    with pytest.raises(SystemExit, match="lot absent"):
+        avec_regles(tmp_path, *regle, 'lot = "XYZ"')
+
+
+def test_meme_categorie():
+    def clash(cat_ele, cat_arc):
+        e = lambda lot, cat: t.Element(id=lot, nom="appareil", lot=lot, famille="equipement", categorie=t.simplifier(cat))
+        return t.Clash("ELE vs ARC", "", "c", "", "new", -10, None, "", "", "", e("ELE", cat_ele), e("ARC", cat_arc))
+    regle = {"entre": ["equipement", "equipement"], "lot": "ARC", "meme_categorie": True}
+    assert t.correspond(regle, clash("Luminaires", "Luminaires"))
+    assert not t.correspond(regle, clash("Luminaires", "Appareils sanitaires"))
+
+
+def test_reseau_a_plat_ou_qui_monte():
+    assert t._horizontal(t.Element(taille=(4, 0.2, 0.2))) and not t._horizontal(t.Element(taille=(0.2, 0.2, 3)))
+    assert not t._horizontal(t.Element(taille=(0.3, 0.2, 0.2)))  # un coude
+
+
+def test_nature_d_apres_le_type(tmp_path):
+    texte = t.REGLES_PAR_DEFAUT.read_text(encoding="utf-8")
+    chemin = tmp_path / "r.toml"
+    chemin.write_text(texte.replace("[types]", '[types]\ncloison = ["Voile"]'), encoding="utf-8")
+    raisons = {s.raison for s in t.analyser(EXEMPLE, t.charger_regles(chemin))[0]}
+    assert any("cloison" in r for r in raisons)
+    chemin.write_text(texte.replace("[types]", '[types]\nmurette = ["Voile"]'), encoding="utf-8")
+    with pytest.raises(SystemExit, match="murette"):
+        t.charger_regles(chemin)
+
+
+def test_un_lot_a_part(tmp_path):
+    regles = avec_regles(tmp_path, reglages='a_part = ["STR"]')
+    sujets, bilan, alertes = t.analyser(EXEMPLE, regles)
+    t.ecrire_excel(tmp_path / "s.xlsx", sujets, bilan, alertes, "essai")
+    assert {"Sujets", "Sujets STR"} <= set(load_workbook(tmp_path / "s.xlsx").sheetnames)
+    # Le suivi retrouve aussi les sujets de l'onglet à part.
+    suite, bilan, _ = t.analyser(EXEMPLE, regles, tmp_path / "s.xlsx")
+    assert {s.etat for s in suite} == {t.PERSISTANT} and not bilan.sortis
+    assert sorted(s.numero for s in suite) == sorted(s.numero for s in sujets)
+
+
+def test_un_voile_et_son_doublage_restent_avec_la_structure(tmp_path):
+    e = lambda i, lot, famille: t.Element(id=i, nom=i, lot=lot, famille=famille)
+    c = lambda n, paroi: t.Clash(n, "", n, n, "new", -100, (0, 0, 0), "", "", "", e("tube", "CVC", "canalisation"), paroi, tri=t.RESERVATION)
+    voile, doublage, seule = c("1", e("voile", "STR", "paroi")), c("2", e("doublage", "ARC", "cloison")), c("3", e("autre", "ARC", "cloison"))
+    seule.point = (9, 9, 9)
+    sujets = t.regrouper([voile, doublage, seule], {"a_part": ["ARC"]})
+    assert sorted((len(s.clashs), s.a_part) for s in sujets) == [(1, "ARC"), (2, "")]
+
+
+def test_un_test_ecrit_a_l_envers_est_le_meme():
+    assert t.sans_ordre("PLB vs ELE") == t.sans_ordre("ELE vs PLB") != t.sans_ordre("PLB vs STR")
+
+
+def test_reseau_plus_grand_que_le_trou():
+    assert t._plus_grand("Ø218", "trou Ø200 mm") and t._plus_grand("570 x 470", "trou 600 x 400 mm")
+    assert not t._plus_grand("Ø100", "trou 3325 x 2950 mm") and not t._plus_grand(None, "trou Ø200 mm")
+
+
+def test_un_tuyau_couche_dans_la_dalle_n_est_pas_une_reservation(tmp_path):
+    # 13,9 m de long dans l'épaisseur : le plugin répond « traverse », mais il n'y a pas de trou à demander.
+    r = variante(tmp_path, "r.xml", (r'traverse="oui" forme="\w+" largeur_mm="\d+" hauteur_mm="\d+"',
+                                     'traverse="oui" forme="rectangle" largeur_mm="13911" hauteur_mm="125"'))
+    s = par_id(t.analyser(r, REGLES)[0])["704"]
+    assert s.tri == t.ARBITRER and "couché" in s.raison

@@ -88,6 +88,8 @@ Les rapports contiennent des données de projet. Ne les ajoute pas à un dépôt
   Un « À ignorer » validé est annulé, avec une alerte, si le sujet gagne un clash ou s'enfonce de plus de 10 mm.
 - **ID côté 1 / côté 2** : à coller dans Revit, commande « Sélectionner par ID », dans la maquette du lot concerné.
 
+**Un lot qui noie les autres** (souvent l'architecture) se met à part avec `a_part` : `references/clashs-revit.md` donne la méthode.
+
 ## Modifier les règles
 
 Quand la personne corrige un tri, demande-toi si c'est un cas isolé (colonne « Tri validé ») ou une habitude (nouvelle
