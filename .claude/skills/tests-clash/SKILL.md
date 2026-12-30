@@ -31,6 +31,8 @@ conflit, et tri-clash n'a plus rien à deviner.
    python <dossier du skill>/scripts/generer_tests.py --config <...>/tests-projet.toml --sortie <...>/dossier
    ```
 
+   Si des tests de la matrice sont déjà dans Navisworks, ajoute `--lots STR ARC` pour ne sortir que les tests de ces
+   lots : réimporter les autres risque de les mettre en double.
 4. **Donne les fichiers** : `tests-navisworks.xml` à importer, `matrice-tests.xlsx` à relire, et `tests-projet.toml` à
    garder pour la suite. Explique l'import avec `references/import-navisworks.md`.
 5. **Fais vérifier l'import** avant de se fier aux résultats : nombre de tests, et présence d'éléments des deux côtés de

@@ -33,7 +33,7 @@ REGLES_PAR_DEFAUT = Path(__file__).resolve().parent.parent / "regles.toml"
 
 METRES = {"m": 1.0, "cm": 0.01, "mm": 0.001, "ft": 0.3048, "in": 0.0254, "km": 1000.0, "yd": 0.9144}
 RESEAUX = {"gaine", "canalisation", "cable", "calorifuge", "equipement", "reseau"}  # reseau : nature exacte inconnue
-FAMILLES = RESEAUX | {"porteur", "paroi", "cloison", "plafond", "autre"}
+FAMILLES = RESEAUX | {"porteur", "paroi", "cloison", "plafond", "second_oeuvre", "autre"}
 # Une maquette Revit liée apparaît sous la forme « PRJ_CVC.rvt : 53 : emplacement <Non partagé> ».
 FICHIER = re.compile(r"^(.*\.(?:nwc|nwd|nwf|rvt|ifc|dwg|dgn))(?: : .*)?$", re.IGNORECASE)
 NOMS_VIDES = {"file", "fichier", "solid", "solide", "standard", "par defaut", "default", ""}
@@ -58,7 +58,11 @@ CATEGORIES = {
     "porteur": ["ossature", "poteaux porteurs", "poteaux", "fondations", "poutres", "structural framing",
                 "structural columns", "structural foundations"],
     "paroi": ["murs", "sols", "toits", "walls", "floors", "roofs"],
-    "plafond": ["plafonds", "ceilings"],
+    "plafond": ["plafonds", "faux plafonds", "ceilings"],
+    "second_oeuvre": ["portes", "fenetres", "escaliers", "garde-corps", "panneaux de murs-rideaux",
+                      "meneaux de murs-rideaux", "mobilier", "meubles de rangement", "doors", "windows", "stairs",
+                      "railings", "curtain panels", "curtain wall mullions", "furniture", "casework"],
+    "autre": ["modeles generiques", "generic models"],  # nature à vérifier, mais le nom Revit reste lisible
 }
 
 # Repli quand la catégorie exacte est absente (IFC, DWG...). L'ordre compte.

@@ -2,6 +2,7 @@
 """Fabrique les tests de clash d'un projet : un XML à importer dans Navisworks Manage et une matrice Excel.
 
     python generer_tests.py --config tests-projet.toml --sortie dossier
+    python generer_tests.py --config tests-projet.toml --sortie dossier --lots STR ARC   (seulement les tests de ces lots)
     python generer_tests.py --lire export.xml        (montre les tests et les jeux d'un XML de Navisworks)
 """
 import argparse
@@ -214,6 +215,7 @@ def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--config", default=Path(__file__).parent.parent / "tests-types.toml", type=Path)
     a.add_argument("--sortie", default=Path("."), type=Path)
+    a.add_argument("--lots", nargs="+", metavar="LOT", help="n'écrire dans le XML que les tests qui touchent ces lots")
     a.add_argument("--lire", type=Path, metavar="XML")
     o = a.parse_args()
     if o.lire:
@@ -221,20 +223,26 @@ def main():
     config = charger(o.config)
     tests = lister_tests(config)
     prets = [t for t in tests if t.pret]
+    nom_xml = "tests-navisworks.xml"
+    if o.lots:
+        if inconnus := [l for l in o.lots if l not in config["jeux"]]:
+            raise SystemExit(f"Lot absent de [jeux] : {', '.join(inconnus)}.")
+        prets = [t for t in prets if {t.gauche, t.droite} & set(o.lots)]
+        nom_xml = f"tests-navisworks-{'-'.join(o.lots)}.xml"
     if not prets:
         raise SystemExit("Aucun test prêt : indique au moins deux jeux dans [jeux].")
     o.sortie.mkdir(parents=True, exist_ok=True)
-    ecrire_xml(o.sortie / "tests-navisworks.xml", config, prets)
+    ecrire_xml(o.sortie / nom_xml, config, prets)
     ecrire_excel(o.sortie / "matrice-tests.xlsx", config, tests)
-    print(f"{len(prets)} tests prêts, {len(tests) - len(prets)} en attente")
-    for t in tests:
+    print(f"{len(prets)} tests dans le fichier à importer, {sum(not t.pret for t in tests)} en attente")
+    for t in (prets if o.lots else tests):
         print(f"  P{t.priorite} | {t.nom} | {t.type} {t.tolerance_mm:g} mm | " + ("prêt" if t.pret else f"en attente du jeu {', '.join(t.manque)}"))
     if absents := lots_absents(config):
         print(f"\nLots sans ligne dans [jeux], donc sans test : {', '.join(absents)}")
     print("\nJeux attendus dans Navisworks, au caractère près :")
     for l in dict.fromkeys(x for t in prets for x in (t.gauche, t.droite)):
         print(f"  {l} : {chemin_jeu(config, l).removeprefix(RACINE + '/')}")
-    print(f"\nÉcrit : {o.sortie / 'tests-navisworks.xml'}\n        {o.sortie / 'matrice-tests.xlsx'}")
+    print(f"\nÉcrit : {o.sortie / nom_xml}\n        {o.sortie / 'matrice-tests.xlsx'}")
 
 
 if __name__ == "__main__":

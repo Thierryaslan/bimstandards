@@ -36,7 +36,8 @@ gaine = ["CVC"]
 #
 # entre              : les deux familles d'éléments en conflit (l'ordre ne compte pas)
 #                      reseau (= gaine, canalisation, cable, calorifuge, equipement ou réseau de nature inconnue),
-#                      porteur (poutre, poteau, fondation), paroi (mur, sol, toit), cloison, plafond, autre
+#                      porteur (poutre, poteau, fondation), paroi (mur, sol, toit), cloison, plafond,
+#                      second_oeuvre (porte, fenêtre, escalier, garde-corps, mobilier), autre
 # enfoncement_sous_mm : seulement si l'enfoncement est strictement inférieur à cette valeur (tests "dur")
 #                      ATTENTION : pour une traversée, l'enfoncement vaut à peu près le diamètre du réseau.
 #                      Un tube DN32 dans une dalle donne 32 mm, et il lui faut quand même un trou.

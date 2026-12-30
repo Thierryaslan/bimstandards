@@ -455,3 +455,17 @@ def test_decouper_un_test_garde_le_suivi(tmp_path):
     # L'ancien test est toujours là : un clash du nouveau test est bien un autre clash.
     sujets, *_ = t.analyser(rapport("deux.xml", ("CVC vs PLB ELE", []), ("CVC vs ELE", [a2])), regles, avant)
     assert [s.etat for s in sujets] == [t.NOUVEAU]
+
+
+def test_architecture_nommee_et_classee(tmp_path):
+    def arc(i, *chemin):
+        return objet_revit(i, "PRJ_9999_X", "RDC", *chemin)
+    paires = [("Portes", "Porte simple", "90 x 204", "Porte simple", "Bois"), ("Plafonds", "Plafond composé", "Dalles 600", "Plafond composé", "Fibre"),
+              ("Murs", "Mur de base", "Cloison 98", "Mur de base", "Plâtre"), ("Modèles génériques", "Trémie", "200", "Trémie", "Solide")]
+    clashs = [clash_revit(n + 1, n * 30, gaine(n + 1), arc(90 + n, *p)) for n, p in enumerate(paires)]
+    (tmp_path / "r.xml").write_text(ex.xml_rapport([ex.xml_test("CVC vs ARC", clashs, gauche=GAUCHE, droite="lcop_selection_set_tree/A/ARC")]), encoding="utf-8")
+    sujets, _, alertes = t.analyser(tmp_path / "r.xml", t.tomllib.loads(CODES))
+    assert {(s.tri, s.titre.split(" / ")[1], " / ".join(s.lots)) for s in sujets} == {
+        (t.ARBITRER, "Porte simple", "CVC / ARC"), (t.ARBITRER, "Dalles 600", "CVC / ARC"),
+        (t.RESERVATION, "Cloison 98", "CVC / ARC"), (t.ARBITRER, "Trémie", "CVC / ARC")}
+    assert len(alertes) == 1 and "Trémie" in alertes[0]

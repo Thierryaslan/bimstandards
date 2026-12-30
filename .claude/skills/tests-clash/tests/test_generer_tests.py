@@ -105,3 +105,14 @@ def test_excel(tmp_path):
     w = load_workbook(tmp_path / "m.xlsx")
     assert [r[1] for r in w["Tests"].iter_rows(min_row=2, values_only=True)] == ["CVC vs STR", "CVC vs PLB", "PLB vs STR"]
     assert w["Matrice"]["B5"].value == "P1" and w["Matrice"]["B6"].value == "P1 (attente)"
+
+
+def test_ajouter_un_lot_sans_reimporter_les_autres(tmp_path, monkeypatch):
+    (tmp_path / "c.toml").write_text(petit('CVC = "C"\nPLB = "P"\nSTR = "S"', "gauche = ['CVC', 'PLB']\ndroite = ['STR', 'PLB']"), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["x", "--config", str(tmp_path / "c.toml"), "--sortie", str(tmp_path), "--lots", "STR"])
+    g.main()
+    noms = [t.get("name") for t in ET.parse(tmp_path / "tests-navisworks-STR.xml").iter("clashtest")]
+    assert noms == ["CVC vs STR", "PLB vs STR"] and not (tmp_path / "tests-navisworks.xml").exists()
+    monkeypatch.setattr(sys, "argv", ["x", "--config", str(tmp_path / "c.toml"), "--sortie", str(tmp_path), "--lots", "SRT"])
+    with pytest.raises(SystemExit, match="SRT"):
+        g.main()
