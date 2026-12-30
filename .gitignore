@@ -8,3 +8,6 @@ compte-rendu-clash*.docx
 *.nwf
 *.nwc
 *.rvt
+tests-projet*.toml
+tests-navisworks*.xml
+matrice-tests*.xlsx

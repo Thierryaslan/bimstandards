@@ -1,0 +1,33 @@
+# Importer les tests dans Navisworks Manage
+
+Seule la version **Manage** a le Clash Detective. Les noms de menus peuvent varier un peu selon la version et la langue.
+
+## Avant
+
+1. Enregistre une copie du fichier NWF ou NWD et travaille dessus pour le premier essai.
+2. Ouvre la fenêtre **Jeux** et vérifie que chaque jeu attendu existe, avec exactement le même nom et dans le même
+   dossier. Clique dessus : des éléments doivent être sélectionnés.
+
+## Import
+
+1. Ouvre le **Clash Detective**.
+2. Clique sur le bouton **Importer/Exporter les tests de clash**, puis **Importer les tests de clash**.
+3. Choisis `tests-navisworks.xml`.
+
+## Vérifier
+
+1. Le nombre de tests affichés est celui annoncé par l'outil.
+2. Sur deux ou trois tests, ouvre l'onglet **Sélectionner** : le bon jeu est choisi à gauche et à droite.
+3. Clique sur **Tout mettre à jour**.
+4. Un test à 0 clash est suspect tant que tu n'as pas vérifié que ses deux jeux contiennent des éléments.
+
+## Si un jeu manque
+
+Un jeu de recherche se met à jour tout seul quand une maquette change d'indice ; un jeu de sélection simple garde une liste
+figée. Préfère donc un jeu de recherche par lot :
+
+1. **Rechercher des éléments**, avec une condition sur le nom du fichier du lot, par exemple « contient » `_CVC_`.
+2. Lance la recherche et vérifie la sélection.
+3. Enregistre-la dans la fenêtre **Jeux** avec le nom utilisé dans la matrice, par exemple `MAQ CVC`.
+
+Pour les projets suivants, la fenêtre Jeux permet d'exporter les jeux de recherche en XML et de les réimporter.

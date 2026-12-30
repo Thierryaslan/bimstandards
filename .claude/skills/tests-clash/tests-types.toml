@@ -1,0 +1,73 @@
+# Tests de clash types. Copie ce fichier pour chaque projet et modifie seulement la copie.
+# Tout ce qui suit un # est un commentaire.
+
+[projet]
+# Dossier des jeux dans la fenêtre Jeux de Navisworks, par exemple "PROJET/SYNTHESE". Vide = à la racine.
+dossier = ""
+# 1 mm : aucun contact n'est accepté. Une famille de tests peut avoir sa propre valeur.
+tolerance_mm = 1
+# Règles « ignorer » de Navisworks à activer : "accrochage", "calque", "groupe".
+# "calque" et "groupe" servent à l'intérieur d'une maquette. Entre deux lots elles n'apportent rien, et
+# "calque" risque de cacher des clashs si deux maquettes donnent le même nom à leur niveau.
+ignorer = ["accrochage"]
+
+# Le nom EXACT du jeu de sélection ou de recherche de chaque lot dans Navisworks.
+# Vide = jeu pas encore créé ou nom inconnu : ses tests sont mis en attente au lieu d'être créés à vide.
+# Lot absent du projet : supprime sa ligne, ses tests disparaissent.
+# Un jeu rangé dans un autre dossier s'écrit avec son chemin complet : "PROJET/STRUCTURE/MAQ STR".
+[jeux]
+STR = "MAQ STR"
+ARC = "MAQ ARC"
+CVC = "MAQ CVC"
+PLB = "MAQ PLB"
+ELE = "MAQ ELE"
+SPK = "MAQ SPK"
+FLS = "MAQ FLS"
+
+# Chaque famille croise les lots de gauche avec ceux de droite, un test par paire de lots.
+# type : "dur" (les éléments se touchent), "jeu" (ils sont plus proches que la tolérance), "doublons".
+# Les tests sont créés dans l'ordre des priorités. Le nom d'un test ne contient pas sa priorité : changer une
+# priorité ne casse donc pas le suivi de tri-clash.
+
+[[familles]]
+nom = "Réseaux / structure"
+priorite = 1
+gauche = ["CVC", "PLB", "ELE", "SPK", "FLS"]
+droite = ["STR"]
+type = "dur"
+cherche = "Traversées de voiles et de dalles sans réservation, réseaux dans une poutre ou un poteau"
+
+[[familles]]
+nom = "Réseaux entre eux"
+priorite = 2
+gauche = ["CVC", "PLB", "ELE", "SPK", "FLS"]
+droite = ["CVC", "PLB", "ELE", "SPK", "FLS"]
+type = "dur"
+cherche = "Deux réseaux au même endroit : qui passe, qui se décale"
+
+[[familles]]
+nom = "Réseaux / architecture"
+priorite = 3
+gauche = ["CVC", "PLB", "ELE", "SPK", "FLS"]
+droite = ["ARC"]
+type = "dur"
+cherche = "Réseaux dans les cloisons, les faux plafonds, les portes et les gaines techniques"
+
+# À activer si besoin, en enlevant les #.
+
+# [[familles]]
+# nom = "Contrôle interne d'un lot"
+# priorite = 4
+# gauche = ["CVC", "PLB", "ELE", "SPK", "FLS"]
+# droite = ["meme lot"]
+# type = "dur"
+# cherche = "Conflits à l'intérieur d'une maquette, à corriger par le lot avant la synthèse"
+
+# [[familles]]
+# nom = "Accès aux chemins de câbles"
+# priorite = 4
+# gauche = ["ELE"]
+# droite = ["CVC", "PLB"]
+# type = "jeu"
+# tolerance_mm = 100
+# cherche = "Espace libre trop faible autour d'un chemin de câbles"
