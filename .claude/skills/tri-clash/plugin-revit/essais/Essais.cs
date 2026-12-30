@@ -105,6 +105,26 @@ Verifier("réservations", string.Join(" | ", posees.Select(r => $"{r.Id} {r.Form
     "901 rond Ø140 réservation pas percée 101 [] | 902 rectangulaire 800 x 500 réservation percée 101 [RSV_Statut : BPE, Reservation_Validée] | " +
     "903 rectangulaire 300 x 200 réservation pas percée 101 [Reservation_Refusée] | 904 rectangulaire 300 x 200 réservation hors paroi  []");
 
+// Une réservation de dalle collée à un voile plein : elle est percée. Et deux voiles accolés dont un seul est percé : elle ne l'est pas.
+List<P> Plan(Func<double, double, P> f, double u, double v, double l, double h) => Rectangle(u, v, l, h).Select(q => f(q.U, q.V)).ToList();
+Paroi Pleine(long id, Func<double, double, P> f, params Trou[] trous) => new() { Id = id, Bords = [Plan(f, 0, 0, 6, 6)], Trous = [.. trous] };
+Trou Perce(Func<double, double, P> f) => new() { Contour = Plan(f, 2.8, 2.8, 0.4, 0.4) };
+P AuSol(double u, double v) => new(u, v, 3);
+P Voile1(double u, double v) => new(3.15, u, v);
+P Voile2(double u, double v) => new(3.0, u, v);
+string Situer(bool rond, P passage, params Paroi[] murs)
+{
+    var r = new Reservation { Rond = rond, Centre = new(3, 3, 3), Axes = passage.Z > 0 ? [new(0.2, 0, 0), new(0, 0.2, 0), new(0, 0, 0.12)] : [new(passage.X < 1 ? 0.2 : 0.12, 0, 0), new(0, 0.2, 0), new(0, 0, 0.2)] };
+    Reservations.Situer([r], [.. murs]);
+    return $"{r.Percee} {r.Paroi}";
+}
+P versLeBas = new(0, 0, 1), aTravers = new(1, 0, 0);
+Verifier("dalle percée contre un voile, rectangulaire", Situer(false, versLeBas, Pleine(1, Voile1), Pleine(2, AuSol, Perce(AuSol))), "True 2");
+Verifier("dalle percée contre un voile, rond", Situer(true, versLeBas, Pleine(1, Voile1), Pleine(2, AuSol, Perce(AuSol))), "True 2");
+Verifier("dalle pas percée contre un voile, rond", Situer(true, versLeBas, Pleine(1, Voile2), Pleine(2, AuSol)), "False 2");
+Verifier("rond aussi profond que large, seul dans son voile", Situer(true, new P(0.99, 0, 0), Pleine(1, Voile1)), "False 1");
+Verifier("deux voiles, un seul percé", Situer(false, aTravers, Pleine(1, Voile1), Pleine(2, Voile2, Perce(Voile2))), "False 1");
+
 Verifier("affichage d'une sélection", Fichier.Resume(Lire([new(101)]), posees).Replace("\r", ""),
     "Voile \"20\" (ID 101)\n  rectangulaire 800 x 500 mm, bas à 2,60 m du niveau RDC\n  rond Ø200 mm, bas à 2,90 m du niveau RDC\n" +
     "  rectangulaire 300 x 300 mm, bas à 1,00 m du niveau RDC, vu d'un seul côté\n" +

@@ -64,7 +64,7 @@ def test_reservation_posee_detail(tmp_path, liste):
     r = rapport(tmp_path, endroits={n: ENDROITS[n] for n in ENDROITS if "réservation" in n})
     sujets, *_ = t.analyser(r, t.charger_regles(t.REGLES_PAR_DEFAUT), trous=[liste])
     assert {c.a.nom: c.trou_detail for s in sujets for c in s.clashs} == {
-        "réservation posée": "Ø140 mm, ni validée ni refusée, ID 901", "réservation refusée": "300 x 200 mm, refusée, ID 903",
+        "réservation posée": "Ø140 mm, ID 901", "réservation refusée": "300 x 200 mm, refusée, ID 903",
         "réservation à côté": "réservation Ø140 mm posée mais pas percée, à 23 cm, ID 901"}
 
 

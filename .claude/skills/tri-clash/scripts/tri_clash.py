@@ -628,7 +628,7 @@ def etat_reservation(point, enfoncement_m, etat, reservations):
         cases = simplifier(" ".join(r["cases"]))
         avis = [mot for racine, mot in (("refus", "refusée"), ("suppr", "supprimée"), ("valid", "validée")) if racine in cases]
         refusee = "refusée" in avis or "supprimée" in avis
-        return TROU_REFUSE if refusee else TROU_POSE, f"{taille_trou(r)} mm, {' et '.join(avis) or 'ni validée ni refusée'}, ID {r['id']}"
+        return TROU_REFUSE if refusee else TROU_POSE, f"{taille_trou(r)} mm, {''.join(f'{a}, ' for a in avis)}ID {r['id']}"
     if etat == TROU_ABSENT and ecart <= VOISIN_M:
         return TROU_VOISIN, f"réservation {taille_trou(r)} mm posée mais pas percée, à {round(ecart * 100)} cm, ID {r['id']}"
     return None

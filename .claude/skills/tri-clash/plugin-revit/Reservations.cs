@@ -23,16 +23,26 @@ namespace SyntheseTrous
         public double Bas => Centre.Z - Axes.Sum(a => Math.Abs(a.Z));
         public string Forme => Rond ? "rond" : "rectangulaire";
 
+        /// <summary>Direction du passage. Seul un objet rond la donne : ses deux côtés égaux sont le diamètre. Un Ø200 dans un mur
+        /// de 20 a trois côtés égaux : elle est alors fausse une fois sur deux, donc à confirmer par la paroi.</summary>
+        public P? Passage
+        {
+            get
+            {
+                if (!Rond) return null;
+                var a = Axes.OrderBy(v => v.Norme).ToArray();
+                return a[a[1].Norme - a[0].Norme < a[2].Norme - a[1].Norme ? 2 : 0].Unitaire;
+            }
+        }
+
         /// <summary>Largeur et hauteur vues dans l'axe du passage, en mm.</summary>
         public (int Largeur, int Hauteur) Section
         {
             get
             {
                 var a = Axes.OrderBy(v => v.Norme).ToArray();
-                int profondeur;
-                if (Rond) profondeur = a[1].Norme - a[0].Norme < a[2].Norme - a[1].Norme ? 2 : 0; // les deux côtés égaux sont le diamètre
-                else if (Traverse is { } n) profondeur = Array.IndexOf(a, a.OrderByDescending(v => Math.Abs(v.Unitaire.Scalaire(n))).First());
-                else profondeur = 0;
+                var profondeur = 0;
+                if ((Rond ? Passage : Traverse) is { } n) profondeur = Array.IndexOf(a, a.OrderByDescending(v => Math.Abs(v.Unitaire.Scalaire(n))).First());
                 var reste = a.Where((_, i) => i != profondeur).OrderBy(v => Math.Abs(v.Unitaire.Z)).ToArray(); // la plus verticale est la hauteur
                 int l = (int)Math.Round(reste[0].Norme * 2000), h = (int)Math.Round(reste[1].Norme * 2000);
                 return Math.Abs(reste[1].Unitaire.Z) < 0.7 && h > l ? (h, l) : (l, h);
@@ -121,9 +131,15 @@ namespace SyntheseTrous
                     return c.X > x.Min.X - portee && c.X < x.Max.X + portee && c.Y > x.Min.Y - portee && c.Y < x.Max.Y + portee
                         && c.Z > x.Min.Z - portee && c.Z < x.Max.Z + portee
                         && Math.Abs((c - x.Bord[0]).Scalaire(x.Normale)) <= portee && Geometrie.Dedans(c, x.Bord, x.Normale);
-                }).Select(x => (x.Paroi, x.Normale, Percee: x.Paroi.Trous.Any(t => Geometrie.Dedans(c, t.Contour, x.Normale))))
-                  .OrderBy(x => x.Percee).ToList(); // celle qui n'est pas percée d'abord
+                }).Select(x => (x.Paroi, x.Normale, Ecart: Math.Abs((c - x.Bord[0]).Scalaire(x.Normale)),
+                                 Percee: x.Paroi.Trous.Any(t => Geometrie.Dedans(c, t.Contour, x.Normale))))
+                  .ToList();
+                // Une réservation de dalle collée à un voile touche les deux : seule compte la paroi dans le sens du passage.
                 if (traversees.Count == 0) continue;
+                if ((traversees.Where(x => x.Percee).Select(x => (P?)x.Normale).FirstOrDefault() ?? r.Passage) is { } sens
+                    && traversees.Where(x => Math.Abs(x.Normale.Scalaire(sens)) > 0.9).ToList() is { Count: > 0 } alignees)
+                    traversees = alignees;
+                traversees = traversees.OrderBy(x => x.Percee).ThenBy(x => x.Ecart).ToList(); // celle qui n'est pas percée d'abord
                 r.Percee = traversees[0].Percee;
                 r.Paroi = traversees[0].Paroi.Id;
                 r.Traverse = traversees[0].Normale;

@@ -5,9 +5,12 @@ chaque clash avec un mur ou une dalle, si un trou existe à cet endroit. Il lit 
 le nom contient « réservation », « RSV » ou « percement ») et dit s'ils percent vraiment la paroi. Il ne modifie rien dans Revit : sa commande est
 déclarée en lecture seule.
 
-Le plugin prêt à installer est `assets/plugin-lister-les-trous.zip`, pour Revit 2023, 2024 et 2025. La lecture des trous a
-tourné sur une vraie maquette dans Revit 2023. Celle des objets de réservation n'a été essayée que sur une fausse maquette. Au premier
-usage chez quelqu'un, fais donc faire l'essai sur un mur, ci-dessous.
+Le plugin prêt à installer est `assets/plugin-lister-les-trous.zip`, pour Revit 2023, 2024 et 2025. La lecture des trous et
+des objets de réservation a tourné sur une vraie maquette dans Revit 2023, pas encore dans 2024 et 2025. Au premier usage chez
+quelqu'un, fais faire l'essai sur un mur, ci-dessous.
+
+Les cases « validée » ou « refusée » ne veulent quelque chose que si l'équipe s'en sert. Vides partout, même sur les réservations
+percées, elles ne disent pas qu'une demande attend une réponse.
 
 ## Installer
 
