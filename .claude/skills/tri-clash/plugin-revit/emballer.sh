@@ -11,7 +11,7 @@ compiler() {
   cp "$source"/*.cs "$source"/*.csproj "$source"/icone.png "$travail/$1/"
   cd "$travail/$1"
   dotnet build SyntheseTrous.csproj -c Release -v q -p:Revit="$1" -o sortie > journal.txt 2>&1 || { cat journal.txt; return 1; }
-  cp sortie/SyntheseTrous.dll "$travail/zip/$1/SyntheseTrous/"
+  cp sortie/SyntheseTrous.dll "$source/onglet.txt" "$travail/zip/$1/SyntheseTrous/"
   cp "$source/SyntheseTrous.addin" "$travail/zip/$1/"
 }
 attentes=()

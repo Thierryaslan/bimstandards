@@ -51,3 +51,27 @@ namespace Autodesk.Revit.DB
         public IList<Element> ToElements() => doc.Elements.Where(e => e is not Level && e.Type == categorie && (ids == null || ids.Contains(e.Id))).ToList();
     }
 }
+
+namespace Autodesk.Revit.Exceptions
+{
+    public class ApplicationException : Exception { }
+    public class ArgumentException : ApplicationException { }
+}
+
+namespace Autodesk.Revit.UI
+{
+    public class RibbonPanel { public string Name = ""; }
+    public class UIApplication
+    {
+        public readonly Dictionary<string, List<RibbonPanel>> Onglets = [];
+        public readonly List<string> OngletsDeRevit = ["Architecture"];
+        public void CreateRibbonTab(string nom)
+        {
+            if (OngletsDeRevit.Contains(nom) || !Onglets.TryAdd(nom, [])) throw new Exceptions.ArgumentException();
+        }
+        public List<RibbonPanel> GetRibbonPanels(string onglet) => Onglets.TryGetValue(onglet, out var p) ? p : throw new Exceptions.ArgumentException();
+        public List<RibbonPanel> GetRibbonPanels() { Onglets.TryAdd("Compléments", []); return Onglets["Compléments"]; }
+        public RibbonPanel CreateRibbonPanel(string onglet, string nom) { var p = new RibbonPanel { Name = nom }; GetRibbonPanels(onglet).Add(p); return p; }
+        public RibbonPanel CreateRibbonPanel(string nom) { GetRibbonPanels(); return CreateRibbonPanel("Compléments", nom); }
+    }
+}

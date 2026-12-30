@@ -10,17 +10,23 @@ using Autodesk.Revit.UI;
 
 namespace SyntheseTrous
 {
-    /// <summary>Ajoute le bouton dans l'onglet Synthèse.</summary>
+    /// <summary>Ajoute le bouton dans l'onglet indiqué par onglet.txt.</summary>
     public sealed class Plugin : IExternalApplication
     {
-        const string Onglet = "Synthèse";
-
         public Result OnStartup(UIControlledApplication app)
         {
-            try { app.CreateRibbonTab(Onglet); }
-            catch (Autodesk.Revit.Exceptions.ArgumentException) { } // l'onglet existe déjà : on s'y ajoute
-            var panneau = app.GetRibbonPanels(Onglet).FirstOrDefault(p => p.Name == "Réservations")
-                          ?? app.CreateRibbonPanel(Onglet, "Réservations");
+            // Quand tous les plugins sont chargés : créer avant lui l'onglet d'un autre plugin pourrait l'empêcher de démarrer.
+            app.ControlledApplication.ApplicationInitialized += (source, _) =>
+            {
+                if (source is Autodesk.Revit.ApplicationServices.Application revit) AjouterBouton(new UIApplication(revit));
+            };
+            return Result.Succeeded;
+        }
+
+        static void AjouterBouton(UIApplication ui)
+        {
+            var dossier = Path.GetDirectoryName(typeof(Plugin).Assembly.Location) ?? "";
+            var panneau = Ruban.Panneau(ui, Ruban.LireOnglet(Path.Combine(dossier, "onglet.txt")), "Réservations");
             var bouton = new PushButtonData("SyntheseTrous.Lister", "Lister\nles trous", typeof(Plugin).Assembly.Location, typeof(ListerTrous).FullName)
             {
                 ToolTip = "Liste les trous des murs, dalles, radiers et toits de la maquette ouverte, avec leur position et leurs dimensions. Ne modifie rien.",
@@ -29,7 +35,6 @@ namespace SyntheseTrous
             using (var image = typeof(Plugin).Assembly.GetManifestResourceStream("icone.png"))
                 if (image != null) bouton.LargeImage = BitmapFrame.Create(image, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
             panneau.AddItem(bouton);
-            return Result.Succeeded;
         }
 
         public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;

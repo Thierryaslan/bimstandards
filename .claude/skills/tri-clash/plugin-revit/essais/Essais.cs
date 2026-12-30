@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Autodesk.Revit.DB;
+using Autodesk.Revit.UI;
 using SyntheseTrous;
 
 const double Pied = Lecture.Pied;
@@ -91,6 +93,27 @@ Verifier("lignes du tableau", lignes.Length, 5);
 using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(sortie)); // plante si la virgule décimale s'y glisse
 Verifier("nom relu avec ses guillemets", json.RootElement.GetProperty("parois").GetProperty("101").GetProperty("type").GetString(), "Voile \"20\"");
 Verifier("coordonnées partagées", json.RootElement.GetProperty("reperes").GetProperty("partage")[0][1].GetDouble(), 200.0);
+
+// L'onglet du bouton
+string Onglet(byte[]? contenu)
+{
+    var f = Path.GetTempFileName();
+    if (contenu == null) File.Delete(f); else File.WriteAllBytes(f, contenu);
+    var nom = Ruban.LireOnglet(f);
+    File.Delete(f);
+    return nom;
+}
+string Panneaux(UIApplication ui) => string.Join(" | ", ui.Onglets.Select(o => $"{o.Key} : {string.Join(", ", o.Value.Select(p => p.Name))}"));
+Verifier("onglet.txt livré", Onglet(File.ReadAllBytes("../onglet.txt")), "Synthèse");
+Verifier("onglet.txt modifié", Onglet(Encoding.UTF8.GetBytes("\uFEFF# aide\r\n\r\n  Mes Outils BIM \r\n")), "Mes Outils BIM");
+Verifier("onglet.txt en ANSI", Onglet(Encoding.Latin1.GetBytes("Équipe")), "Équipe");
+Verifier("onglet.txt absent ou vide", Onglet(null) + Onglet([]), "SynthèseSynthèse");
+var ui = new UIApplication();
+ui.CreateRibbonTab("Mes Outils"); ui.CreateRibbonPanel("Mes Outils", "Export");
+Ruban.Panneau(ui, "Mes Outils", "Réservations"); Ruban.Panneau(ui, "Mes Outils", "Réservations");
+Verifier("ajout dans un onglet existant", Panneaux(ui), "Mes Outils : Export, Réservations");
+Ruban.Panneau(ui, "Nouveau", "Réservations"); Ruban.Panneau(ui, "Architecture", "Réservations");
+Verifier("onglet à créer, puis onglet de Revit", Panneaux(ui), "Mes Outils : Export, Réservations | Nouveau : Réservations | Compléments : Réservations");
 
 // Une grosse maquette
 var debut = DateTime.Now;

@@ -14,11 +14,18 @@ fausse maquette, pas encore dans Revit. Au premier usage chez quelqu'un, fais do
 2. Ferme Revit et décompresse. Il y a un dossier par version : `2023`, `2024`, `2025`.
 3. Dans l'Explorateur, ouvre `%APPDATA%\Autodesk\Revit\Addins\2024` (ou l'autre année). Copie dedans le **contenu** du dossier
    de la même année : le fichier `SyntheseTrous.addin` et le dossier `SyntheseTrous`, côte à côte.
-4. Ouvre Revit. Il signale un plugin non signé : choisis de toujours le charger. L'onglet **Synthèse** contient le bouton.
+4. Ouvre Revit. Il signale un plugin non signé : choisis de toujours le charger. L'onglet **Synthèse**, ou celui choisi ci-dessous, contient
+   le bouton.
 
 Si l'onglet manque : vérifie l'année du dossier, que le `.addin` n'est pas dans un sous-dossier, et que le `.dll` est débloqué
 (clic droit > Propriétés). Sur un poste d'entreprise, le service informatique doit parfois l'autoriser. Pour le désinstaller,
 supprime ces deux éléments.
+
+## Choisir l'onglet
+
+Le nom de l'onglet est dans `SyntheseTrous\onglet.txt`, à côté du `.dll`. La personne y écrit celui de ses autres plugins,
+exactement comme dans le ruban, puis redémarre Revit. Si un nouvel onglet apparaît, le nom est mal recopié. Si elle donne le nom,
+mets-le toi-même dans les trois `onglet.txt` du zip avant de l'envoyer. En remplaçant une version, il faut garder ce fichier.
 
 ## Essayer sur un seul mur
 
