@@ -156,7 +156,10 @@ namespace SyntheseTrous
         /// <summary>« PRJ_7010_CVC_01_0023 » et « PRJ_7010_CVC_01_0024 » : même début, donc même maquette.</summary>
         public static bool MemeMaquette(string a, string b)
         {
-            string[] x = Morceaux(a), y = Morceaux(b);
+            string[] Couper(string nom) => nom.Split([Decoupage.Separateur], 2, StringSplitOptions.None);
+            string[] da = Couper(a), db = Couper(b);
+            if (da.Length != db.Length || !da.Skip(1).SequenceEqual(db.Skip(1), StringComparer.OrdinalIgnoreCase)) return false; // deux parties différentes
+            string[] x = Morceaux(da[0]), y = Morceaux(db[0]);
             var n = Math.Min(4, Math.Max(2, Math.Min(x.Length, y.Length) - 1));
             return x.Take(n).SequenceEqual(y.Take(n), StringComparer.OrdinalIgnoreCase);
         }

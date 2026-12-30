@@ -8,11 +8,16 @@ using Autodesk.Revit.DB;
 namespace SyntheseTrous
 {
     /// <summary>La maquette ouverte, ou une maquette en lien.</summary>
-    public sealed class Maquette(Document doc, string nom, Transform? position)
+    /// <remarks>« entiere » : si celle-ci n'est qu'une partie de la maquette ouverte (voir Decoupage), la maquette complète.</remarks>
+    public sealed class Maquette(Document doc, string nom, Transform? position, Maquette? entiere = null)
     {
         public readonly Document Doc = doc;
         public readonly string Nom = nom;       // le même que dans Navisworks : « PRJ_CVC.rvt : 53 : emplacement »
         public readonly bool Ouverte = position == null;
+        public Maquette Entiere => entiere ?? this;
+        public Func<Element, bool>? Garde;      // les objets de cette partie
+        public string Lot = Memoire.DevinerLot(nom); // proposé, la personne peut le changer
+        public string Libelle => entiere != null ? "Maquette ouverte : " + Nom.Substring(entiere.Nom.Length + Decoupage.Separateur.Length) : Ouverte ? $"{Nom} (maquette ouverte)" : Nom;
         public List<Objet> Objets = [];
         public P Placer(XYZ p) => Lecture.EnMetres(position == null ? p : position.OfPoint(p)); // dans la maquette ouverte
     }
@@ -105,6 +110,10 @@ namespace SyntheseTrous
             BuiltInCategory.OST_StructConnections,
         ];
 
+        /// <summary>Marque les repères posés par « Afficher les clashs » : ce ne sont pas des objets à construire.</summary>
+        public const string Signature = "SyntheseTrous.Clash";
+        public static bool EstNotreRepere(Element e) => e is DirectShape { ApplicationId: Signature };
+
         public static bool EstEpais(BuiltInCategory c) => Epaisses.Contains(c);
 
         public static BuiltInCategory Categorie(Element e) => e.Category == null ? BuiltInCategory.INVALID : (BuiltInCategory)Lecture.Numero(e.Category.Id);
@@ -142,12 +151,17 @@ namespace SyntheseTrous
                                   select m.Placer(new XYZ(x, y, z)));
         }
 
+        /// <summary>Tout ce qui se construit dans cette maquette.</summary>
+        public static IEnumerable<Element> Controles(Document doc) =>
+            new FilteredElementCollector(doc).WherePasses(new ElementMulticategoryFilter(Categories)).WhereElementIsNotElementType().ToElements()
+                .Where(e => e.DesignOption is not { IsPrimary: false } && !Reservations.Est(e) && !EstNotreRepere(e));
+
         static List<Objet> Lister(Maquette m, Zone zone, ref int demolis)
         {
             var objets = new List<Objet>();
-            foreach (var e in new FilteredElementCollector(m.Doc).WherePasses(new ElementMulticategoryFilter(Categories)).WhereElementIsNotElementType().ToElements())
+            foreach (var e in Controles(m.Doc))
             {
-                if (e.DesignOption is { IsPrimary: false } || Reservations.Est(e)) continue;
+                if (m.Garde != null && !m.Garde(e)) continue;
                 if (Boite(m, e) is not { } b || !zone.Touche(b.Min, b.Max)) continue;
                 if (Lecture.Numero(e.DemolishedPhaseId) > 0) demolis++;
                 else objets.Add(new(e, m, b.Min, b.Max));
@@ -250,15 +264,22 @@ namespace SyntheseTrous
             return paires;
         }
 
+        /// <summary>Les tests à faire. A contre B et B contre A n'en font qu'un, et un lot n'est pas comparé avec lui-même dans une même maquette.</summary>
+        public static List<Test> Apparier(List<(Maquette Maquette, string Lot)> reseaux, List<(Maquette Maquette, string Lot)> enFace)
+        {
+            var tests = new List<Test>();
+            foreach (var (a, lotA) in reseaux)
+                foreach (var (b, lotB) in enFace)
+                    if (a != b && !(a.Entiere == b.Entiere && lotA.Equals(lotB, StringComparison.OrdinalIgnoreCase)) && !tests.Any(t => t.A == b && t.B == a))
+                        tests.Add(new Test { A = a, B = b, LotA = lotA, LotB = lotB });
+            return tests;
+        }
+
         /// <summary>avancer(texte, fait, total) affiche la progression, et lève OperationCanceledException si on annule.</summary>
         public static Resultat Lancer(List<Maquette> maquettes, List<(Maquette Maquette, string Lot)> reseaux, List<(Maquette Maquette, string Lot)> enFace,
                                       Zone zone, double tolerance, Repere partage, Action<string, int, int> avancer)
         {
-            var resultat = new Resultat();
-            foreach (var (a, lotA) in reseaux)
-                foreach (var (b, lotB) in enFace)
-                    if (a != b && !resultat.Tests.Any(t => t.A == b && t.B == a))
-                        resultat.Tests.Add(new Test { A = a, B = b, LotA = lotA, LotB = lotB });
+            var resultat = new Resultat { Tests = Apparier(reseaux, enFace) };
 
             var options = new Options { DetailLevel = ViewDetailLevel.Fine };
             var concernees = resultat.Tests.SelectMany(t => new[] { t.A, t.B }).Distinct().ToList();
@@ -310,7 +331,7 @@ namespace SyntheseTrous
             var niveaux = Niveaux(maquettes);
             for (var i = 0; i < paires.Count; i++)
             {
-                if (trouves[i] is not { } c) continue;
+                if (trouves[i] is not { } c || c.A.Maquette.Entiere == c.B.Maquette.Entiere && Decoupage.Relies(c.A.Element, c.B.Element)) continue;
                 c.Repere = files.Nommer(c.Contact.Point);
                 c.Niveau = niveaux.Where(n => n.Altitude <= c.Contact.Point.Z + 0.01).Select(n => n.Nom).LastOrDefault() ?? niveaux.Select(n => n.Nom).FirstOrDefault() ?? "";
                 paires[i].Test.Conflits.Add(c);
@@ -323,11 +344,11 @@ namespace SyntheseTrous
             }
 
             var percees = resultat.Tests.SelectMany(t => t.Conflits).Where(c => c.Passage != null).SelectMany(c => new[] { c.A, c.B })
-                                  .Where(o => Lecture.EstParoi(o.Categorie)).Select(o => o.Maquette).Distinct().ToList();
+                                  .Where(o => Lecture.EstParoi(o.Categorie)).Select(o => o.Maquette.Entiere).Distinct().ToList();
             foreach (var m in percees)
             {
                 var parois = new List<Paroi>();
-                var aRelire = m.Objets.Where(o => Lecture.EstParoi(o.Categorie)).ToList();
+                var aRelire = concernees.Where(x => x.Entiere == m).SelectMany(x => x.Objets).Where(o => Lecture.EstParoi(o.Categorie)).ToList();
                 for (var i = 0; i < aRelire.Count; i++)
                 {
                     if (i % 20 == 0) avancer($"Trous de {m.Nom}", i, aRelire.Count);

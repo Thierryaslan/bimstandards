@@ -25,10 +25,11 @@ namespace SyntheseTrous
                 return Result.Cancelled;
             }
             var (maquettes, dechargees) = Detection.Maquettes(doc);
-            if (maquettes.Count < 2)
+            var modes = Decoupage.Modes(maquettes[0]);
+            if (maquettes.Count < 2 && modes.Count < 2)
             {
                 TaskDialog.Show(Titre, dechargees.Count > 0 ? "Aucun lien chargé. Recharge-les avec Gérer > Gérer les liens, puis relance."
-                                                            : "Cette maquette n'a aucun lien Revit. Ouvre la maquette de synthèse, celle où les lots sont en lien.");
+                                                            : "Cette maquette n'a ni lien Revit, ni réseaux copiés à séparer. Ouvre la maquette de synthèse.");
                 return Result.Cancelled;
             }
             var niveaux = Detection.Niveaux(maquettes);
@@ -40,7 +41,7 @@ namespace SyntheseTrous
 
             var vue = doc.ActiveView;
             var coupe = vue is View3D { IsSectionBoxActive: true } v ? v.GetSectionBox() : null;
-            var choix = new FenetreChoix(maquettes, dechargees, niveaux, vue?.GenLevel?.Name, coupe != null, ui.MainWindowHandle);
+            var choix = new FenetreChoix(maquettes.Skip(1).ToList(), modes, dechargees, niveaux, vue?.GenLevel?.Name, coupe != null, ui.MainWindowHandle);
             if (choix.ShowDialog() != true) return Result.Cancelled;
 
             var nom = string.Join("_", $"clashs-{choix.Bas.Nom}-{DateTime.Now:yyyy-MM-dd-HHmm}".Split(Path.GetInvalidFileNameChars()));
@@ -84,7 +85,7 @@ namespace SyntheseTrous
             }
 
             var duree = chrono.Elapsed;
-            var vides = resultat.Tests.SelectMany(t => new[] { t.A, t.B }).Distinct().Where(m => m.Objets.Count == 0).Select(m => m.Nom).ToList();
+            var vides = resultat.Tests.SelectMany(t => new[] { t.A, t.B }).Distinct().Where(m => m.Objets.Count == 0).Select(m => m.Libelle).ToList();
             var total = resultat.Tests.Sum(t => t.Conflits.Count);
             // Un seul objet derrière beaucoup de clashs : souvent un volume qui n'est pas de la matière. Les murs et les dalles, eux, touchent tout le monde.
             var suspect = resultat.Tests.SelectMany(t => t.Conflits).SelectMany(c => new[] { c.A, c.B }).Where(o => !Detection.EstEpais(o.Categorie))
@@ -92,7 +93,7 @@ namespace SyntheseTrous
             var fin = new TaskDialog(Titre)
             {
                 MainInstruction = $"{total} clashs trouvés en {(int)duree.TotalMinutes} min {duree.Seconds:00} s",
-                MainContent = string.Join("\n", resultat.Tests.Select(t => $"{t.Nom} : {t.Conflits.Count}"))
+                MainContent = string.Join("\n", resultat.Tests.GroupBy(t => t.Nom).Select(g => $"{g.Key} : {g.Sum(t => t.Conflits.Count)}"))
                               + $"\n\nÀ donner à Claude, avec le dernier suivi Excel :\n{dialogue.FileName}"
                               + (vides.Count == 0 ? "" : "\n\nATTENTION, aucun objet dans cette zone pour : " + string.Join(", ", vides))
                               + (suspect == null ? "" : $"\n\nÀ VÉRIFIER : « {suspect.Key.Element.Name} » (ID {Lecture.Numero(suspect.Key.Element.Id)}) cause {suspect.Count()} clashs à lui seul."),

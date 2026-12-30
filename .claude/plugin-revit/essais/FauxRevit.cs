@@ -59,6 +59,8 @@ namespace Autodesk.Revit.DB
     {
         public ElementId Id = new(0), LevelId = new(-1), DemolishedPhaseId = new(-1), TypeId = new(-1);
         public DesignOption? DesignOption;
+        public WorksetId WorksetId = new(0);
+        public Document Document = null!;
         public ElementId GetTypeId() => TypeId;
         public Dictionary<BuiltInParameter, Parameter> Reglages = [];
         public Parameter? get_Parameter(BuiltInParameter p) => Reglages.TryGetValue(p, out var v) ? v : null;
@@ -78,7 +80,19 @@ namespace Autodesk.Revit.DB
     public class BoundingBoxXYZ { public XYZ Min = new(0, 0, 0), Max = new(0, 0, 0); }
     public class DesignOption { public bool IsPrimary; }
     public class ElementType : Element { public string FamilyName = ""; }
-    public class MEPSystemType : ElementType { public ElementId MaterialId = new(-1); public string Abbreviation = ""; }
+    public enum MEPSystemClassification { UndefinedSystemClassification, SupplyAir, SupplyHydronic, ReturnHydronic, Sanitary, DomesticColdWater, FireProtectWet, FireProtectDry, FireProtectPreaction, FireProtectOther }
+    public class MEPSystemType : ElementType { public ElementId MaterialId = new(-1); public string Abbreviation = ""; public MEPSystemClassification SystemClassification; }
+    public class ConnectorSet : List<Connector> { }
+    public class Connector { public Element? Owner; public ConnectorSet AllRefs = []; }
+    public class ConnectorManager { public ConnectorSet Connectors = []; }
+    public class MEPModel { public ConnectorManager? ConnectorManager; }
+    public class MEPCurve : Element { public ConnectorManager? ConnectorManager; }
+    public class InsulationLiningBase : MEPCurve { public ElementId HostElementId = new(-1); }
+    public class DirectShape : Element { public string ApplicationId = ""; }
+    public record WorksetId(int IntegerValue);
+    public enum WorksetKind { UserWorkset }
+    public class Workset(int id, string nom) { public WorksetId Id = new(id); public string Name = nom; }
+    public class FilteredWorksetCollector(Document doc) { public FilteredWorksetCollector OfKind(WorksetKind k) => this; public IList<Workset> ToWorksets() => doc.Worksets; }
     public class Grid : Element { public Curve Curve = new(); }
     public class RevitLinkInstance : Element { public Document? Lien; public Transform Position = new(); public Document? GetLinkDocument() => Lien; public Transform GetTotalTransform() => Position; }
     public class Application { public string VersionNumber = "2024"; }
@@ -98,7 +112,7 @@ namespace Autodesk.Revit.DB
     }
     public class Transform { public XYZ BasisX = new(1, 0, 0), BasisY = new(0, 1, 0), BasisZ = new(0, 0, 1), Origin = new(0, 0, 0); public XYZ OfPoint(XYZ p) => Origin + BasisX * p.X + BasisY * p.Y + BasisZ * p.Z; }
     public class FamilySymbol { public string FamilyName = ""; }
-    public class FamilyInstance : Element { public FamilySymbol Symbol = new(); public Transform Repere = new(); public Transform GetTransform() => Repere; }
+    public class FamilyInstance : Element { public FamilySymbol Symbol = new(); public Element? SuperComponent; public MEPModel? MEPModel; public Transform Repere = new(); public Transform GetTransform() => Repere; }
     public class Level : Element { public double ProjectElevation; }
     public class ProjectPosition { public double EastWest, NorthSouth, Elevation; }
     public class ProjectLocation { public Func<XYZ, ProjectPosition> Calcul = _ => new(); public ProjectPosition GetProjectPosition(XYZ p) => Calcul(p); }
@@ -108,6 +122,8 @@ namespace Autodesk.Revit.DB
         public string Title = "";
         public Application Application = new();
         public List<Element> Elements = [];
+        public List<Workset> Worksets = [];
+        public bool IsWorkshared => Worksets.Count > 0;
         public ProjectLocation ActiveProjectLocation = new();
         public Element? GetElement(ElementId id) => Elements.Find(e => e.Id == id);
     }
@@ -119,7 +135,7 @@ namespace Autodesk.Revit.DB
         public FilteredElementCollector OfCategory(BuiltInCategory c) { categories = [c]; return this; }
         public FilteredElementCollector WherePasses(ElementMulticategoryFilter f) { categories = f.Categories; return this; }
         public FilteredElementCollector WhereElementIsNotElementType() => this;
-        public IList<Element> ToElements() => doc.Elements.Where(e => (classe != null ? classe.IsInstanceOfType(e) : e is not (Level or Grid or ElementType or RevitLinkInstance) && categories.Contains(e.Type)) && (ids == null || ids.Contains(e.Id))).ToList();
+        public IList<Element> ToElements() => doc.Elements.Select(e => { e.Document = doc; return e; }).Where(e => (classe != null ? classe.IsInstanceOfType(e) : e is not (Level or Grid or ElementType or RevitLinkInstance) && categories.Contains(e.Type)) && (ids == null || ids.Contains(e.Id))).ToList();
     }
 }
 

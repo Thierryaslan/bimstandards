@@ -269,6 +269,66 @@ Verifier("rapport lisible", System.Xml.Linq.XDocument.Load(rapport).Descendants(
 
 Verifier("même maquette, autre indice", $"{Memoire.MemeMaquette("PRJ_B_7010_XX_02_0023.rvt : 5 : a", "PRJ_B_7010_XX_02_0024.rvt : 9 : a")} {Memoire.MemeMaquette("PRJ_B_7010_XX_02_0023", "PRJ_B_7020_XX_02_0023")} {Memoire.MemeMaquette("PRJ_CVC_R25", "PRJ_CVC_R26")} {Memoire.MemeMaquette("PRJ_CVC_R25", "PRJ_STR_R25")}", "True False True False");
 Verifier("lot deviné", $"{Memoire.DevinerLot("PRJ_CVC_R25.rvt : 5 : a")} {Memoire.DevinerLot("PRJ_GO_02")} [{Memoire.DevinerLot("PRJ_7010_02")}]", "CVC STR []");
+
+// --- La maquette de synthèse où les réseaux sont copiés : tous les lots dans le même fichier, la structure en lien
+var copie = new Document { Title = "PRJ_SYN", Elements = [
+    new Level { Id = new(1), Name = "RDC", ProjectElevation = 0 }, new Level { Id = new(2), Name = "R+1", ProjectElevation = 3.25 / Pied },
+    new ElementType { Id = new(21), FamilyName = "Gaine rectangulaire", Name = "Acier galva" }, new ElementType { Id = new(22), FamilyName = "Canalisation", Name = "PVC" },
+    new ElementType { Id = new(27), FamilyName = "Chemin de câbles", Name = "Dalle marine" }, new ElementType { Id = new(28), FamilyName = "Isolation", Name = "19 mm" },
+    new MEPSystemType { Id = new(51), Name = "Chauffage aller", SystemClassification = MEPSystemClassification.SupplyHydronic },
+    new MEPSystemType { Id = new(52), Name = "EU", SystemClassification = MEPSystemClassification.Sanitary },
+    new RevitLinkInstance { Id = new(31), Name = "PRJ_STR_R12.rvt : 4 : emplacement <Non partagé>", Lien = structure },
+] };
+T Copier<T>(T e, long id, BuiltInCategory type, string categorie, long typeId, Solid s, long systeme = 0) where T : Element
+{
+    e.LevelId = new(1);
+    Placer(e, id, type, categorie, typeId, s);
+    if (systeme > 0) e.Reglages[BuiltInParameter.RBS_PIPING_SYSTEM_TYPE_PARAM] = new("Type de système", new ElementId(systeme));
+    copie.Elements.Add(e);
+    return e;
+}
+Copier(new MEPCurve(), 801, BuiltInCategory.OST_DuctCurves, "Gaine", 21, Pave(2, 1, 1.2, 0.5, 6, 0.3));                                   // traverse le voile en lien
+Copier(new MEPCurve(), 802, BuiltInCategory.OST_PipeCurves, "Canalisation", 22, Pave(0, 1.5, 0, 0, 1, 0, Cercle(2.2, 1.35, 0.05)), 51);    // chauffage dans la gaine : même lot
+Copier(new MEPCurve(), 803, BuiltInCategory.OST_PipeCurves, "Canalisation", 22, Pave(0, 3, 0, 0, 1, 0, Cercle(2.3, 1.4, 0.05)), 52);       // EU dans la gaine
+Copier(new InsulationLiningBase { HostElementId = new(803) }, 805, BuiltInCategory.OST_PipeInsulations, "Isolations", 28, Pave(0, 3, 0, 0, 1, 0, Cercle(2.3, 1.4, 0.07)));
+Copier(new Element(), 804, BuiltInCategory.OST_CableTray, "Chemins de câbles", 27, Pave(2.1, 5.5, 1.3, 0.3, 0.5, 0.1));                    // dans la gaine et dans rien d'autre
+var ballon = Copier(new FamilyInstance { MEPModel = new() { ConnectorManager = new() } }, 806, BuiltInCategory.OST_MechanicalEquipment, "Équipement de génie climatique", 21, Pave(5, 1, 0.2, 0.5, 0.5, 0.8));
+var evacuation = Copier(new MEPCurve { ConnectorManager = new() }, 807, BuiltInCategory.OST_PipeCurves, "Canalisation", 22, Pave(0, 1.4, 0, 0, 2, 0, Cercle(5.2, 0.5, 0.05)), 52); // raccordée au 806
+Copier(new InsulationLiningBase { HostElementId = new(807) }, 808, BuiltInCategory.OST_PipeInsulations, "Isolations", 28, Pave(0, 1.4, 0, 0, 2, 0, Cercle(5.2, 0.5, 0.07)));
+Copier(new FamilyInstance { SuperComponent = ballon }, 809, BuiltInCategory.OST_ElectricalEquipment, "Équipement électrique", 27, Pave(5.1, 1.1, 0.4, 0.2, 0.2, 0.2));  // coffret compris dans la famille du 806
+Copier(new DirectShape { ApplicationId = Detection.Signature }, 899, BuiltInCategory.OST_GenericModel, "Modèles génériques", -1, Pave(2, 3, 1.2, 0.5, 0.5, 0.5));          // notre propre repère
+ballon.MEPModel!.ConnectorManager!.Connectors.Add(new() { Owner = ballon, AllRefs = [new() { Owner = evacuation }] });
+
+var (ensemble, _) = Detection.Maquettes(copie);
+var modes = Decoupage.Modes(ensemble[0]);
+string Lignes(List<Maquette> parties) => string.Join(" | ", parties.Select(m => $"{m.Libelle} [{m.Lot}]"));
+Verifier("séparations proposées", string.Join(", ", modes.Select(m => m.Nom)), "par nature d'objet, ne pas séparer");
+Verifier("séparation par nature", Lignes(modes[0].Parties), "Maquette ouverte : gaines et équipements de CVC [CVC] | Maquette ouverte : tuyaux de chauffage et de climatisation [CVC] | " +
+    "Maquette ouverte : autres tuyaux et sanitaires [PLB] | Maquette ouverte : électricité [ELE]");
+Verifier("maquette d'un seul lot : une ligne", string.Join(", ", Decoupage.Modes(maquettes[1]).Select(m => m.Nom)), "ne pas séparer, par nature d'objet");
+Verifier("sans réseau : rien à séparer", Decoupage.Modes(maquettes[2]).Count, 1);
+
+var lots = modes[0].Parties.Select(m => (m, m.Lot)).ToList();
+var enFace = lots.Append((ensemble[1], "STR")).ToList();
+var dansCopie = Detection.Lancer(ensemble, lots, enFace, new Zone(-0.5, 3.25), 0.001, Lecture.Reperes(copie)["partage"], (_, _, _) => { });
+Verifier("un lot n'est pas comparé avec lui-même", string.Join(", ", dansCopie.Tests.Select(t => t.Nom)),
+    "CVC vs PLB, CVC vs ELE, CVC vs STR, CVC vs PLB, CVC vs ELE, CVC vs STR, PLB vs ELE, PLB vs STR, ELE vs STR");
+Verifier("conflits entre lots copiés, sans les objets raccordés", string.Join(" ", dansCopie.Tests.SelectMany(t => t.Conflits.Select(c => $"{t.Nom}:{c.A.Element.Id.Value}/{c.B.Element.Id.Value}"))),
+    "CVC vs PLB:801/805 CVC vs PLB:801/803 CVC vs ELE:801/804 CVC vs STR:801/501");
+Verifier("trous de la structure en lien seulement", dansCopie.Trous.Count, 1);
+var rapportCopie = args.Length > 2 ? args[2] : Path.Combine(Path.GetTempPath(), "clashs-copie.xml");
+Rapport.Ecrire(rapportCopie, copie.Title, dansCopie, new Zone(-0.5, 3.25), 0.001, Lecture.Reperes(copie)["partage"]);
+
+copie.Worksets.AddRange([new(1, "CVC"), new(2, "PRJ-PLB"), new(3, "Vide")]);
+foreach (var e in copie.Elements) e.WorksetId = new(e.Id.Value is 803 or 805 or 807 or 808 ? 2 : 1);
+Verifier("séparation par sous-projet", Lignes(Decoupage.Modes(ensemble[0])[1].Parties), "Maquette ouverte : sous-projet CVC [CVC] | Maquette ouverte : sous-projet PRJ-PLB [PLB]");
+foreach (var e in copie.Elements) e.WorksetId = new(1);
+Verifier("tout dans un seul sous-projet : pas proposé", string.Join(", ", Decoupage.Modes(ensemble[0]).Select(m => m.Nom)), "par nature d'objet, ne pas séparer");
+Verifier("lot en double", string.Join(", ", Decoupage.EnDouble([.. lots, (maquettes[1], "cvc"), (ensemble[1], "STR")])), "CVC");
+string Partie(string titre, string nature) => titre + Decoupage.Separateur + nature;
+Verifier("souvenir d'une partie", $"{Memoire.MemeMaquette(Partie("PRJ_SYN_01", "gaines"), Partie("PRJ_SYN_02", "gaines"))} {Memoire.MemeMaquette(Partie("PRJ_SYN_01", "gaines"), Partie("PRJ_SYN_01", "électricité"))} {Memoire.MemeMaquette(Partie("PRJ_SYN_01", "gaines"), "PRJ_SYN_01")}", "True False False");
+Verifier("séparation retenue", $"{Decoupage.Choisir(modes, [])} {Decoupage.Choisir(modes, [["1", "0", "SYN", "PRJ_SYN"], ["1", "0", "CVC", modes[0].Parties[0].Nom]])} {Decoupage.Choisir(modes, [["1", "0", "CVC", modes[0].Parties[0].Nom], ["1", "0", "SYN", "PRJ_SYN"]])}", "0 1 0");
+
 var souvenir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "clashs.txt");
 Memoire.Ecrire(souvenir, [["1", "0", "CVC", "PRJ_CVC_R25"], ["0", "1", "STR", "PRJ_STR_R12"]]);
 Memoire.Ecrire(souvenir, [["0", "1", "CVC", "PRJ_CVC_R26"]]);

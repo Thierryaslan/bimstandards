@@ -20,7 +20,9 @@ namespace SyntheseTrous
             public TextBox Lot = null!;
         }
 
-        readonly List<Ligne> lignes = [];
+        readonly Dictionary<Maquette, Ligne> toutes = [];
+        List<Ligne> lignes = [];
+        readonly Grid grille = new();
         readonly List<(string Nom, double Altitude)> niveaux;
         readonly ComboBox bas = new() { Width = 220 }, haut = new() { Width = 220 };
         readonly CheckBox coupe = new() { Margin = new Thickness(0, 10, 0, 0) };
@@ -33,7 +35,7 @@ namespace SyntheseTrous
         public (string Nom, double Altitude) Haut => niveaux[haut.SelectedIndex];
         public bool Coupe => coupe.IsChecked == true;
 
-        public FenetreChoix(List<Maquette> maquettes, List<string> dechargees, List<(string Nom, double Altitude)> niveaux, string? niveauVue, bool coupePossible, IntPtr revit)
+        public FenetreChoix(List<Maquette> liens, List<(string Nom, List<Maquette> Parties)> modes, List<string> dechargees, List<(string Nom, double Altitude)> niveaux, string? niveauVue, bool coupePossible, IntPtr revit)
         {
             this.niveaux = niveaux;
             Title = "Détecter les clashs";
@@ -44,30 +46,39 @@ namespace SyntheseTrous
             new WindowInteropHelper(this).Owner = revit;
 
             var souvenirs = Memoire.Lire(Memoire.Chemin);
-            var grille = new Grid();
             foreach (var largeur in new[] { 70.0, 110, 80 }) grille.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(largeur) });
             grille.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            void Poser(UIElement e, int rang, int colonne) { Grid.SetRow(e, rang); Grid.SetColumn(e, colonne); grille.Children.Add(e); }
-            grille.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            foreach (var (titre, colonne) in new[] { ("Réseau", 0), ("Comparer avec", 1), ("Lot", 2), ("Maquette", 3) })
-                Poser(new TextBlock { Text = titre, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) }, 0, colonne);
-            foreach (var m in maquettes)
+            Ligne Preparer(Maquette m)
             {
+                if (toutes.TryGetValue(m, out var deja)) return deja; // changer de séparation ne fait pas perdre les cases cochées
                 var souvenir = souvenirs.Find(s => Memoire.MemeMaquette(s[3], m.Nom));
                 var ligne = new Ligne
                 {
                     Maquette = m, Reseau = new CheckBox { IsChecked = souvenir?[0] == "1" }, EnFace = new CheckBox { IsChecked = souvenir?[1] == "1" },
-                    Lot = new TextBox { Text = souvenir?[2] ?? Memoire.DevinerLot(m.Nom), Width = 65, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 1, 0, 3) },
+                    Lot = new TextBox { Text = souvenir?[2] ?? m.Lot, Width = 65, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 1, 0, 3) },
                 };
-                lignes.Add(ligne);
-                grille.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                Poser(ligne.Reseau, lignes.Count, 0);
-                Poser(ligne.EnFace, lignes.Count, 1);
-                Poser(ligne.Lot, lignes.Count, 2);
-                Poser(new TextBlock { Text = m.Ouverte ? $"{m.Nom} (maquette ouverte)" : m.Nom, ToolTip = m.Nom, TextTrimming = TextTrimming.CharacterEllipsis }, lignes.Count, 3);
                 ligne.Reseau.Click += (_, _) => Actualiser();
                 ligne.EnFace.Click += (_, _) => Actualiser();
                 ligne.Lot.TextChanged += (_, _) => Actualiser();
+                return toutes[m] = ligne;
+            }
+            void Remplir(int mode)
+            {
+                lignes = modes[mode].Parties.Concat(liens).Select(Preparer).ToList();
+                grille.Children.Clear();
+                grille.RowDefinitions.Clear();
+                void Poser(UIElement e, int rang, int colonne) { Grid.SetRow(e, rang); Grid.SetColumn(e, colonne); grille.Children.Add(e); }
+                for (var i = 0; i <= lignes.Count; i++) grille.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                foreach (var (titre, colonne) in new[] { ("Réseau", 0), ("Comparer avec", 1), ("Lot", 2), ("Maquette", 3) })
+                    Poser(new TextBlock { Text = titre, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) }, 0, colonne);
+                for (var i = 0; i < lignes.Count; i++)
+                {
+                    Poser(lignes[i].Reseau, i + 1, 0);
+                    Poser(lignes[i].EnFace, i + 1, 1);
+                    Poser(lignes[i].Lot, i + 1, 2);
+                    Poser(new TextBlock { Text = lignes[i].Maquette.Libelle, ToolTip = lignes[i].Maquette.Nom, TextTrimming = TextTrimming.CharacterEllipsis }, i + 1, 3);
+                }
+                Actualiser();
             }
 
             foreach (var n in niveaux) { bas.Items.Add(n.Nom); haut.Items.Add(n.Nom); }
@@ -97,6 +108,19 @@ namespace SyntheseTrous
             var page = new StackPanel { Margin = new Thickness(16) };
             page.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12), Text =
                 "Coche les réseaux à contrôler, puis les maquettes avec lesquelles les comparer. Écris le nom court du lot : CVC, PLB, ELE, STR, ARC..." });
+            if (modes.Count > 1)
+            {
+                var separation = new ComboBox { Width = 220 };
+                foreach (var m in modes) separation.Items.Add(m.Nom);
+                separation.SelectionChanged += (_, _) => Remplir(separation.SelectedIndex);
+                separation.SelectedIndex = Decoupage.Choisir(modes, souvenirs);
+                var choisir = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12), ToolTip =
+                    "Si les réseaux de plusieurs lots sont copiés dans cette maquette, sépare-les pour les comparer entre eux. Corrige ensuite le lot de chaque ligne." };
+                choisir.Children.Add(Texte("Séparer les lots copiés dans la maquette ouverte :"));
+                choisir.Children.Add(separation);
+                page.Children.Add(choisir);
+            }
+            else Remplir(0);
             page.Children.Add(new ScrollViewer { Content = grille, MaxHeight = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
             if (dechargees.Count > 0)
                 page.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DarkRed, Margin = new Thickness(0, 8, 0, 0),
@@ -118,15 +142,14 @@ namespace SyntheseTrous
         void Actualiser()
         {
             if (bas.SelectedIndex < 0 || haut.SelectedIndex < 0) return;
-            var tests = new List<(Maquette A, Maquette B, string Nom)>();
-            foreach (var (a, lotA) in Reseaux)
-                foreach (var (b, lotB) in EnFace)
-                    if (a != b && !tests.Any(t => t.A == b && t.B == a)) tests.Add((a, b, $"{lotA} vs {lotB}"));
-            var probleme = tests.Count == 0 ? "Coche au moins un réseau et une autre maquette à comparer."
-                : Reseaux.Concat(EnFace).Any(l => l.Lot == "") ? "Écris le lot de chaque maquette cochée."
+            var tests = Detection.Apparier(Reseaux, EnFace);
+            var doubles = Decoupage.EnDouble(Reseaux.Concat(EnFace));
+            var probleme = Reseaux.Concat(EnFace).Any(l => l.Lot == "") ? "Écris le lot de chaque ligne cochée."
+                : tests.Count == 0 ? "Coche au moins un réseau et une autre maquette à comparer, d'un autre lot."
                 : Haut.Altitude <= Bas.Altitude ? "Le second niveau doit être au-dessus du premier." : null;
-            resume.Text = probleme ?? $"{tests.Count} test(s) : {string.Join(", ", tests.Select(t => t.Nom))}";
-            resume.Foreground = probleme == null ? Brushes.Black : Brushes.DarkRed;
+            resume.Text = probleme ?? $"{tests.Count} test(s) : {string.Join(", ", tests.Select(t => t.Nom).Distinct())}"
+                + (doubles.Count == 0 ? "" : $"\nATTENTION : {string.Join(", ", doubles)} est coché dans la maquette ouverte et dans un lien. Chaque réseau copié touchera son original : décoche le lien.");
+            resume.Foreground = probleme == null && doubles.Count == 0 ? Brushes.Black : Brushes.DarkRed;
             lancer.IsEnabled = probleme == null;
         }
 
