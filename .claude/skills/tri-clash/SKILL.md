@@ -1,19 +1,20 @@
 ---
 name: tri-clash
 description: >-
-  Trie les clashs Navisworks pour la synthèse BIM : lit le rapport XML du Clash Detective, regroupe les clashs en
-  sujets, les classe (à arbitrer, réservation, à ignorer), compare avec la fois précédente et produit un suivi Excel
+  Trie les clashs pour la synthèse BIM : lit le rapport XML du Clash Detective de Navisworks, ou celui du plugin Revit
+  « Détecter les clashs », regroupe les clashs en sujets, les classe (à arbitrer, réservation, à ignorer), compare avec la fois précédente et produit un suivi Excel
   et un compte rendu Word par lot. À utiliser dès que la personne parle de clashs, de conflits entre lots, de rapport
   Navisworks ou Clash Detective, de réunion ou de cellule de synthèse, de suivi de clash d'une semaine à l'autre, ou
   dépose un fichier XML exporté de Navisworks, même sans demander explicitement un « tri ». Sert aussi à modifier les
   règles de tri (« ignore les clashs de moins de 10 mm », « le lot CVC s'appelle GCV chez nous »), et à comparer les
-  clashs aux réservations déjà percées dans Revit, avec un plugin Revit qui liste les trous des murs et des dalles.
+  clashs aux réservations déjà percées dans Revit, avec un plugin Revit qui liste les trous
+  des murs et des dalles, et à détecter les clashs directement dans Revit, sans export ni Navisworks.
 compatibility: Python 3.11 ou plus, avec openpyxl et python-docx
 ---
 
 # Tri des clashs
 
-Un rapport Navisworks contient souvent des centaines de clashs pour quelques dizaines de vrais sujets. Ce skill fait le
+Un rapport de clash contient souvent des centaines de clashs pour quelques dizaines de vrais sujets. Ce skill fait le
 tri répétitif pour que la personne garde son temps pour les arbitrages. Le calcul est fait par un script, toujours de la
 même façon ; ton rôle est de préparer les entrées, de lire le résultat avec un œil critique et de l'expliquer.
 
@@ -22,7 +23,7 @@ même façon ; ton rôle est de préparer les entrées, de lire le résultat ave
 ## Déroulé
 
 1. **Trouve les fichiers.** Il faut le rapport XML. S'il n'y en a pas, ou s'il n'est pas lisible, explique l'export avec
-   `references/export-navisworks.md`. Demande aussi le `suivi-clash.xlsx` de la fois précédente s'il existe : il porte
+   `references/export-navisworks.md`. Si l'export prend trop de temps, propose le plugin Revit de `references/clashs-revit.md`. Demande aussi le `suivi-clash.xlsx` de la fois précédente s'il existe : il porte
    les numéros, les décisions et les commentaires. Un ancien rapport XML marche aussi, mais sans les commentaires.
 2. **Prends les règles du projet.** `regles.toml`, dans ce skill, contient les règles par défaut. Pour un projet,
    copie-le en `regles-projet.toml` à côté du suivi et modifie seulement la copie : un réglage d'un chantier ne doit pas
@@ -35,7 +36,8 @@ même façon ; ton rôle est de préparer les entrées, de lire le résultat ave
        --regles <...>/regles-projet.toml --sortie <...>/2026-01-12
    ```
 
-   Si la personne a la liste des trous de Revit, ajoute `--trous <...>/trous-<maquette>.json`.
+   Un rapport du plugin Revit (`clashs-<niveau>-<date>.xml`) se donne pareil : lis alors `references/clashs-revit.md`. Il contient déjà
+   les trous. Sinon, si la personne a la liste des trous de Revit, ajoute `--trous <...>/trous-<maquette>.json`.
    Il affiche les sujets, ce qui est sorti de la liste et les points à vérifier : pas besoin de relire l'Excel.
 4. **Traite les lignes « À vérifier ».** Un lot non reconnu ou un élément de nature inconnue fausse le tri. Propose
    l'ajout qui manque dans les règles, puis relance. Ne devine pas un lot : demande.
@@ -64,6 +66,7 @@ Les rapports contiennent des données de projet. Ne les ajoute pas à un dépôt
   doublage traversés au même endroit donnent une seule réservation.
 - **Contact ou traversée** : un réseau à peine enfoncé dans un mur ou une dalle part « À arbitrer ». Il frôle la paroi,
   s'arrête dedans, ou passe dans un trou trop petit ou décalé. C'est une déduction d'après l'enfoncement. Dis-le.
+  Avec le plugin Revit, c'est mesuré : colonne « Traverse » du Détail.
 - **Réservations déjà percées** : demande si elles le sont, et dans quel indice de la maquette structure. Un réseau qui
   passe bien dans son trou ne donne aucun clash. Une « Réservation » veut donc dire trou manquant, ou trou absent de la
   version chargée. Propose le plugin Revit « Lister les trous » (`references/trous-revit.md`) : il relève tous les trous
@@ -78,7 +81,7 @@ Les rapports contiennent des données de projet. Ne les ajoute pas à un dépôt
 - **À ignorer** : regroupé sur une ligne par motif, lots et niveau. Tout reste visible dans l'onglet Détail.
 - **États dans la liste** : Nouveau, Toujours là, Reclassé (même conflit, autre tri proposé), Revenu (il était sorti).
 - **États de sortie** : Résolu (Navisworks le confirme), Absent du rapport, Fusionné dans un autre sujet, Non recontrôlé
-  (son test n'est pas dans le rapport). Ne présente pas un sujet absent comme résolu : il peut manquer à cause d'un
+  (son test n'est pas dans le rapport, ou son endroit n'est pas dans la zone choisie dans Revit). Ne présente pas un sujet absent comme résolu : il peut manquer à cause d'un
   filtre à l'export, par exemple si les clashs approuvés ne sont pas inclus.
 - **Numéros** : un sujet garde le sien, même s'il sort puis revient.
 - **Cases jaunes** : à remplir par la personne, et reprises la fois suivante. « Tri validé » l'emporte sur « Tri proposé ».
@@ -103,4 +106,5 @@ qu'elle parlait bien d'enfoncement et non de diamètre.
 ## Essayer sans données réelles
 
 `exemple/semaine-1.xml` et `exemple/semaine-2.xml` sont deux rapports fictifs qui se suivent.
-Après une modification du script, lance `python -m pytest tests`. Pour le plugin, vois `references/trous-revit.md`.
+Après une modification du script, lance `python -m pytest tests`. `tests/exemple-clashs-revit.xml` est un rapport fictif du plugin Revit.
+Pour modifier le plugin, vois `references/trous-revit.md`.

@@ -32,6 +32,8 @@ namespace SyntheseTrous
             BuiltInCategory.OST_Walls, BuiltInCategory.OST_Floors, BuiltInCategory.OST_StructuralFoundation, BuiltInCategory.OST_Roofs,
         ];
 
+        public static bool EstParoi(BuiltInCategory c) => Categories.Contains(c);
+
         public static P EnMetres(XYZ p) => new(p.X * Pied, p.Y * Pied, p.Z * Pied);
 
         public static long Numero(ElementId id) =>

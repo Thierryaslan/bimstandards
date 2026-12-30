@@ -44,6 +44,9 @@ gaine = ["CVC"]
 #                      Un tube DN32 dans une dalle donne 32 mm, et il lui faut quand même un trou.
 #                      Un seuil de projet (« on ignore sous 40 mm ») se place donc APRÈS les traversées.
 # isolant_seul       : true = seulement un isolant dont ni le tuyau ni la gaine ne touche la même paroi à moins d'un mètre
+# traverse           : seulement avec le plugin Revit « Détecter les clashs », qui compare les volumes : "oui" = le réseau traverse
+#                      toute l'épaisseur, "en partie" = seule une partie de sa section touche, "non" = il entre et s'arrête dedans.
+#                      Une règle avec ce champ ne s'applique jamais à un rapport de Navisworks, qui ne le dit pas.
 # mots / sauf_mots   : seulement si un de ces mots est présent / absent dans le nom des éléments
 # test               : seulement si le nom du test Navisworks contient ce texte
 
@@ -71,6 +74,44 @@ nom = "Objet de réservation : le réseau passe dans sa réservation"
 tri = "À ignorer"
 entre = ["reseau", "autre"]
 mots = ["reservation", "reservations", "rsv"]
+
+# Avec le plugin Revit, on sait si le réseau traverse vraiment. Sans lui, les règles d'après le déduisent de l'enfoncement.
+[[regles]]
+nom = "Isolant seul dans la paroi : trou sans place pour l'isolant, ou contact"
+tri = "À arbitrer"
+entre = ["calorifuge", "paroi"]
+isolant_seul = true
+traverse = ["oui", "en partie", "non"]
+
+[[regles]]
+nom = "Une partie du réseau touche le bord : trou trop petit ou décalé, ou réseau qui longe la paroi"
+tri = "À arbitrer"
+entre = ["reseau", ["paroi", "cloison"]]
+traverse = "en partie"
+
+[[regles]]
+nom = "Appareil encastré dans la paroi ou posé contre"
+tri = "À arbitrer"
+entre = ["equipement", ["paroi", "cloison"]]
+traverse = "non"
+
+[[regles]]
+nom = "Entre dans la paroi sans la traverser : contact, ou réseau arrêté dedans"
+tri = "À arbitrer"
+entre = ["reseau", ["paroi", "cloison"]]
+traverse = "non"
+
+[[regles]]
+nom = "Réseau qui traverse un mur, un sol ou un toit"
+tri = "Réservation"
+entre = ["reseau", "paroi"]
+traverse = "oui"
+
+[[regles]]
+nom = "Réseau qui traverse une cloison"
+tri = "Réservation"
+entre = ["reseau", "cloison"]
+traverse = "oui"
 
 # Trois cas où le réseau dépasse peu dans la paroi : un nouveau trou ne règle sans doute rien, il faut regarder.
 [[regles]]

@@ -10,7 +10,7 @@ using Autodesk.Revit.UI;
 
 namespace SyntheseTrous
 {
-    /// <summary>Ajoute le bouton dans l'onglet indiqué par onglet.txt.</summary>
+    /// <summary>Ajoute les boutons dans l'onglet indiqué par onglet.txt.</summary>
     public sealed class Plugin : IExternalApplication
     {
         public Result OnStartup(UIControlledApplication app)
@@ -18,29 +18,34 @@ namespace SyntheseTrous
             // Quand tous les plugins sont chargés : créer avant lui l'onglet d'un autre plugin pourrait l'empêcher de démarrer.
             app.ControlledApplication.ApplicationInitialized += (source, _) =>
             {
-                if (source is Autodesk.Revit.ApplicationServices.Application revit) AjouterBouton(new UIApplication(revit));
+                if (source is Autodesk.Revit.ApplicationServices.Application revit) AjouterBoutons(new UIApplication(revit));
             };
             return Result.Succeeded;
         }
 
-        static void AjouterBouton(UIApplication ui)
+        static void AjouterBoutons(UIApplication ui)
         {
             var dossier = Path.GetDirectoryName(typeof(Plugin).Assembly.Location) ?? "";
-            var panneau = Ruban.Panneau(ui, Ruban.LireOnglet(Path.Combine(dossier, "onglet.txt")), "Réservations");
-            var bouton = new PushButtonData("SyntheseTrous.Lister", "Lister\nles trous", typeof(Plugin).Assembly.Location, typeof(ListerTrous).FullName)
+            var onglet = Ruban.LireOnglet(Path.Combine(dossier, "onglet.txt"));
+            void Ajouter(string panneau, Type commande, string texte, string image, string aide, string suite)
             {
-                ToolTip = "Liste les trous des murs, dalles, radiers et toits de la maquette ouverte, et les réservations posées mais pas percées. Ne modifie rien.",
-                LongDescription = "Avec un mur ou une dalle déjà sélectionné, affiche seulement ses trous, sans créer de fichier.",
-            };
-            using (var image = typeof(Plugin).Assembly.GetManifestResourceStream("icone.png"))
-                if (image != null) bouton.LargeImage = BitmapFrame.Create(image, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-            panneau.AddItem(bouton);
+                var bouton = new PushButtonData("SyntheseTrous." + commande.Name, texte, typeof(Plugin).Assembly.Location, commande.FullName) { ToolTip = aide, LongDescription = suite };
+                using (var flux = typeof(Plugin).Assembly.GetManifestResourceStream(image))
+                    if (flux != null) bouton.LargeImage = BitmapFrame.Create(flux, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                Ruban.Panneau(ui, onglet, panneau).AddItem(bouton);
+            }
+            Ajouter("Clashs", typeof(DetecterClashs), "Détecter\nles clashs", "icone-clashs.png",
+                    "Cherche les conflits entre les maquettes en lien, sans passer par Navisworks. Ne modifie rien.",
+                    "À lancer dans la maquette de synthèse. Crée un fichier à donner à Claude, avec les trous et les réservations de la structure.");
+            Ajouter("Réservations", typeof(ListerTrous), "Lister\nles trous", "icone.png",
+                    "Liste les trous des murs, dalles, radiers et toits de la maquette ouverte, et les réservations posées mais pas percées. Ne modifie rien.",
+                    "Avec un mur ou une dalle déjà sélectionné, affiche seulement ses trous, sans créer de fichier.");
         }
 
         public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
     }
 
-    /// <summary>Le bouton. ReadOnly : Revit refuse toute modification de la maquette pendant cette commande.</summary>
+    /// <summary>Le bouton « Lister les trous ». ReadOnly : Revit refuse toute modification de la maquette pendant cette commande.</summary>
     [Transaction(TransactionMode.ReadOnly)]
     public sealed class ListerTrous : IExternalCommand
     {

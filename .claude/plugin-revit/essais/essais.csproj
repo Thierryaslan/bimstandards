@@ -7,5 +7,5 @@
     <Nullable>enable</Nullable>
     <DefineConstants>$(DefineConstants);REVIT2024</DefineConstants>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../Geometrie.cs;../Lecture.cs;../Fichier.cs;../Ruban.cs;../Reservations.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../Geometrie.cs;../Lecture.cs;../Fichier.cs;../Ruban.cs;../Reservations.cs;../Maillage.cs;../Detection.cs;../Rapport.cs" /></ItemGroup>
 </Project>

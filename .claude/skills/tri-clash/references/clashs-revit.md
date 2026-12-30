@@ -1,0 +1,50 @@
+# Détecter les clashs directement dans Revit
+
+Le plugin **Détecter les clashs** compare les maquettes en lien dans la maquette de synthèse Revit et écrit un rapport que tri-clash
+lit comme celui de Navisworks. Plus d'export NWC ni de rapport à refaire à la main. Il ne modifie rien : sa commande est déclarée en
+lecture seule. Il est dans le même zip que « Lister les trous » : l'installation et le choix de l'onglet sont dans `trous-revit.md`.
+
+**Il n'a pas encore tourné dans un vrai Revit** : seulement sur des formes calculées et une fausse maquette. Tant que ses
+résultats n'ont pas été comparés à ceux de Navisworks sur les mêmes indices, présente-les comme un essai.
+
+## Lancer
+
+1. Ouvre la **maquette de synthèse**, celle où les lots sont en lien. Recharge les liens (Gérer > Gérer les liens).
+2. Clique sur **Détecter les clashs**. Coche les réseaux à contrôler, puis les maquettes avec lesquelles les comparer. Écris le nom
+   court de chaque lot. Les choix sont retenus, même quand une maquette change d'indice.
+3. Choisis le niveau bas et le niveau haut. Pour aller plus vite, ouvre avant une vue 3D avec une zone de coupe, et coche la case.
+4. Revit est occupé pendant le calcul. Une fenêtre montre l'avancement et permet d'annuler.
+5. Le fichier `clashs-<niveau>-<date>.xml` se donne à tri-clash avec le dernier suivi. Il contient aussi les trous et les réservations
+   des parois touchées : pas besoin de `--trous`.
+
+Garde les noms de lots des tests Navisworks (`CVC`, `STR`...) : le test « CVC vs STR » porte alors le même nom, et le suivi continue.
+
+## Comparer avec Navisworks
+
+À faire une fois par projet, avec les **mêmes indices** des deux côtés. Donne le rapport du plugin et le suivi fait avec Navisworks :
+
+- **Toujours là** : les deux trouvent le conflit.
+- **Nouveau** : seul le plugin le trouve. Normal si le jeu de sélection Navisworks était incomplet. Sinon, à vérifier dans la maquette.
+- **Absent du rapport** : seul Navisworks le trouvait. À vérifier en premier, car le plugin a pu le rater.
+- **Non recontrôlé** : hors du niveau, de la zone de coupe ou des lots choisis. Ne dit rien.
+
+## Ce que le rapport dit en plus
+
+| Dans l'onglet Détail | Sens |
+|---|---|
+| Traverse : oui | Le réseau traverse toute l'épaisseur du mur ou de la dalle : réservation |
+| Traverse : en partie | Une partie de sa section seulement touche : trou trop petit ou décalé, ou réseau qui longe la paroi |
+| Traverse : non | Il entre et s'arrête dedans, ou touche la surface |
+| Section du réseau, Axe | Taille du morceau de réseau en conflit et position de son axe : de quoi préremplir une demande de réservation |
+
+La section est celle de l'objet touché, **sans jeu**, et sans l'isolant s'il est modélisé à part : l'isolant a sa propre ligne.
+Les dimensions de la réservation restent à fixer par le lot.
+
+## Limites
+
+- Les objets sans volume dans Revit ne sont pas contrôlés : ils sont comptés dans les points à vérifier.
+- Ignorés : pièces, espaces, objets démolis, variantes secondaires. Les objets de réservation sont lus à part.
+- Un lien non chargé n'est pas contrôlé. La fenêtre le dit en rouge.
+- Deux objets de la même maquette ne sont pas comparés entre eux.
+- Seulement les contacts réels, à partir de 1 mm : pas de test de distance minimale entre deux objets.
+- Le croisement de files le plus proche ne tient compte que des files droites.
