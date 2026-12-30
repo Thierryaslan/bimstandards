@@ -1,2 +1,18 @@
 _site
 .sass-cache
+# Données de projet : ne jamais les publier
+suivi-clash*.xlsx
+regles-projet*.toml
+compte-rendu-clash*.docx
+*.nwd
+*.nwf
+*.nwc
+*.rvt
+tests-projet*.toml
+tests-navisworks*.xml
+matrice-tests*.xlsx
+trous-*.json
+trous-*.csv
+# Fichiers de compilation du plugin Revit
+.claude/plugin-revit/**/bin/
+.claude/plugin-revit/**/obj/

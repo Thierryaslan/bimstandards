@@ -1,0 +1,125 @@
+# Règles de tri des clashs. À adapter à chaque projet.
+# Demande à Claude de les modifier, ou change-les ici : tout ce qui suit un # est un commentaire.
+
+[reglages]
+# Deux clashs plus proches que cette distance, sur le même mur ou la même poutre, forment un seul sujet.
+distance_regroupement_m = 0.5
+# Entre deux réseaux, un sujet = un endroit. Deux clashs du même élément plus éloignés que ça font deux sujets.
+distance_reseaux_m = 5
+# Lots techniques : tout ce qu'ils contiennent est un réseau, même si l'export ne dit pas quoi.
+reseaux = ["CVC", "PLB", "ELE", "SPK", "FLS"]
+
+# Comment reconnaître le lot d'après le nom du fichier source (PROJET_CVC_R25.nwc -> CVC)
+# Un numéro de lot marche aussi : CVC = ["7010"] reconnaît PROJET_7010_R25.rvt.
+# À défaut, d'après le jeu de sélection utilisé dans le test Navisworks (MAQ CVC -> CVC).
+# Un code de 4 lettres ou moins doit être isolé par un tiret, un espace, un point ou un _.
+[lots]
+STR = ["STR", "GO", "STRUCTURE", "BETON"]
+CM = ["CM", "CHARPENTE"]
+ARC = ["ARC", "ARCH", "ARCHI", "ARCHITECTE", "ARCHITECTURE"]
+CVC = ["CVC", "CVCD", "HVAC", "VENTILATION", "CHAUFFAGE"]
+PLB = ["PLB", "PLO", "PBS", "PLOMBERIE", "SANITAIRE"]
+ELE = ["ELE", "ELEC", "CFO", "CFA", "ELECTRICITE"]
+SPK = ["SPK", "SPRINKLER", "SPRINKLAGE"]
+FLS = ["FLS"]
+
+# Un même niveau porte souvent un nom différent dans chaque maquette. À remplir pour chaque projet.
+[niveaux]
+# "N01" = "R+1"
+
+# Si un côté du test mélange plusieurs lots, certaines familles désignent le lot.
+[familles]
+cable = ["ELE"]
+gaine = ["CVC"]
+
+# Règles lues dans l'ordre : la première qui correspond s'applique.
+# Si aucune ne correspond, le clash est classé "À arbitrer" : rien n'est écarté par défaut.
+#
+# entre              : les deux familles d'éléments en conflit (l'ordre ne compte pas). Une liste veut dire « ou ».
+#                      reseau (= gaine, canalisation, cable, calorifuge, equipement ou réseau de nature inconnue),
+#                      porteur (poutre, poteau, fondation), paroi (mur, sol, toit), cloison, plafond,
+#                      second_oeuvre (porte, fenêtre, escalier, garde-corps, mobilier), piece (volume de pièce ou d'espace), autre, tout
+# enfoncement_sous_mm : seulement si l'enfoncement est strictement inférieur à cette valeur (tests "dur")
+#                      ATTENTION : pour une traversée, l'enfoncement vaut à peu près le diamètre du réseau.
+#                      Un tube DN32 dans une dalle donne 32 mm, et il lui faut quand même un trou.
+#                      Un seuil de projet (« on ignore sous 40 mm ») se place donc APRÈS les traversées.
+# isolant_seul       : true = seulement un isolant dont ni le tuyau ni la gaine ne touche la même paroi à moins d'un mètre
+# mots / sauf_mots   : seulement si un de ces mots est présent / absent dans le nom des éléments
+# test               : seulement si le nom du test Navisworks contient ce texte
+
+[[regles]]
+nom = "Contact de moins de 1 mm"
+tri = "À ignorer"
+enfoncement_sous_mm = 1
+
+# Désactivée : aucun contact n'est accepté par défaut. Enlève les # pour l'utiliser sur un projet.
+
+# [[regles]]
+# nom = "Calorifuge dans une cloison sans exigence feu repérée"
+# tri = "À ignorer"
+# entre = ["calorifuge", "cloison"]
+# sauf_mots = ["CF", "EI", "REI", "coupe-feu", "coupe feu"]
+
+[[regles]]
+nom = "Volume de pièce Revit, pas un objet"
+tri = "À ignorer"
+entre = ["piece", "tout"]
+
+# Si la paroi n'est pas percée, le clash avec la paroi elle-même reste dans la liste.
+[[regles]]
+nom = "Objet de réservation : le réseau passe dans sa réservation"
+tri = "À ignorer"
+entre = ["reseau", "autre"]
+mots = ["reservation", "reservations", "rsv"]
+
+# Trois cas où le réseau dépasse peu dans la paroi : un nouveau trou ne règle sans doute rien, il faut regarder.
+[[regles]]
+nom = "Dépasse peu dans la paroi : trou trop petit ou décalé, contact, ou arrêt dedans"
+tri = "À arbitrer"
+entre = [["gaine", "cable"], "paroi"]
+enfoncement_sous_mm = 40
+
+[[regles]]
+nom = "Dépasse peu dans la paroi : trou trop petit ou décalé, contact, ou arrêt dedans"
+tri = "À arbitrer"
+entre = ["canalisation", "paroi"]
+enfoncement_sous_mm = 20
+
+[[regles]]
+nom = "Isolant seul dans la paroi : trou sans place pour l'isolant, ou contact"
+tri = "À arbitrer"
+entre = ["calorifuge", "paroi"]
+isolant_seul = true
+enfoncement_sous_mm = 40
+
+[[regles]]
+nom = "Appareil encastré dans la paroi ou posé contre"
+tri = "À arbitrer"
+entre = ["equipement", ["paroi", "cloison"]]
+enfoncement_sous_mm = 100
+
+[[regles]]
+nom = "Réseau qui traverse un mur, un sol ou un toit"
+tri = "Réservation"
+entre = ["reseau", "paroi"]
+
+[[regles]]
+nom = "Réseau qui traverse une cloison"
+tri = "Réservation"
+entre = ["reseau", "cloison"]
+
+# Seuil propre au projet : enlève les # et change la valeur.
+# [[regles]]
+# nom = "Sous le seuil du projet (20 mm)"
+# tri = "À ignorer"
+# enfoncement_sous_mm = 20
+
+[[regles]]
+nom = "Réseau dans un élément porteur (poutre, poteau, fondation)"
+tri = "À arbitrer"
+entre = ["reseau", "porteur"]
+
+[[regles]]
+nom = "Deux réseaux au même endroit"
+tri = "À arbitrer"
+entre = ["reseau", "reseau"]
