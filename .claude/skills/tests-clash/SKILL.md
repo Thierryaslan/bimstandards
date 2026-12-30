@@ -58,7 +58,7 @@ Les noms de jeux, de dossiers et de fichiers sont des données de projet : ne le
 
 ## Limites connues
 
-- L'écriture des tests durs est reprise d'un vrai rapport de Navisworks. Les types « jeu » et « doublons » n'ont pas
+- Les tests durs ont été importés et lancés avec succès dans Navisworks Manage. Les types « jeu » et « doublons » n'ont pas
   encore été confirmés par un export réel : fais-les vérifier en premier si tu les actives.
 - Le fichier ne crée pas les jeux : ils doivent déjà exister dans Navisworks.
 
