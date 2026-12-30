@@ -1,7 +1,7 @@
 """La liste écrite par le plugin Revit, relue par tri-clash.
 
 exemple-trous.json vient du vrai code du plugin, sur une fausse maquette. Pour le refaire après un changement du plugin :
-    cd plugin-revit/essais && dotnet run -- ../../tests/exemple-trous.json
+    cd .claude/plugin-revit/essais && dotnet run -- ../../skills/tri-clash/tests/exemple-trous.json
 """
 import json
 import math
@@ -13,6 +13,7 @@ import tri_clash as t
 from docx import Document
 from openpyxl import load_workbook
 
+SKILLS = Path(__file__).parents[2]
 ANGLE, DECALAGE = 0.5, (100.0, 200.0, 50.0)  # passage aux coordonnées partagées de la fausse maquette
 VOILE = ex.element("STR", "Murs", "Voile 20", 101)  # percé en x 1 à 1,8 / z 2,6 à 3,1 et d'un Ø200 en x 5 / z 3
 ENDROITS = {  # position dans la maquette, enfoncement en m -> état attendu
@@ -161,3 +162,9 @@ def test_mauvais_fichier_explique(tmp_path, liste):
     autre.write_text(json.dumps({"a": 1}))
     with pytest.raises(SystemExit, match="Lister les trous"):
         t.lire_trous(autre)
+
+
+def test_skills_acceptes_par_claude():
+    """Claude refuse un skill qui contient un zip. Le plugin Revit reste donc hors du skill."""
+    sortes = {f.suffix for f in SKILLS.rglob("*") if f.is_file() and not {"__pycache__", ".pytest_cache"} & set(f.parts)}
+    assert sortes <= {".md", ".py", ".toml", ".xml", ".json"}

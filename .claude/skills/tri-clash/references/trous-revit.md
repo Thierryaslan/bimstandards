@@ -5,7 +5,9 @@ chaque clash avec un mur ou une dalle, si un trou existe à cet endroit. Il lit 
 le nom contient « réservation », « RSV » ou « percement ») et dit s'ils percent vraiment la paroi. Il ne modifie rien dans Revit : sa commande est
 déclarée en lecture seule.
 
-Le plugin prêt à installer est `assets/plugin-lister-les-trous.zip`, pour Revit 2023, 2024 et 2025. La lecture des trous et
+Le plugin prêt à installer est `plugin-lister-les-trous.zip`, pour Revit 2023, 2024 et 2025. Il n'est pas dans ce skill, car
+Claude refuse d'importer un skill qui contient un zip. Il est dans le dépôt GitHub `bimstandards`, dossier `.claude/plugin-revit/`. Si
+tu n'y as pas accès, demande le fichier à la personne : elle l'a peut-être déjà installé. La lecture des trous et
 des objets de réservation a tourné sur une vraie maquette dans Revit 2023, pas encore dans 2024 et 2025. Au premier usage chez
 quelqu'un, fais faire l'essai sur un mur, ci-dessous.
 
@@ -66,8 +68,8 @@ de l'architecture ne sont pas lus, sauf en lançant aussi le plugin dans la maqu
 
 ## Modifier le plugin
 
-Le code C# est dans `plugin-revit/`. Il faut le SDK .NET 8 de Microsoft. Après un changement :
+Le code C# est dans le dépôt GitHub `bimstandards`, dossier `.claude/plugin-revit/`. Il faut le SDK .NET 8 de Microsoft. Après un changement :
 
-1. `dotnet run` dans `plugin-revit/essais` : fait tourner le code sur une fausse maquette, sans Revit.
+1. `dotnet run` dans `essais/` : fait tourner le code sur une fausse maquette, sans Revit.
 2. Refais `tests/exemple-trous.json` (commande en tête de `tests/test_trous.py`), puis lance `python -m pytest tests`.
-3. `plugin-revit/emballer.sh` : compile les trois versions et remplace le zip de `assets/`.
+3. `emballer.sh` : compile les trois versions et remplace le zip.

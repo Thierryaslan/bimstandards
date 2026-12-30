@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Compile le plugin pour Revit 2023, 2024 et 2025, et fabrique le zip à installer.
-#   ./emballer.sh [dossier-de-sortie]     (par défaut, le dossier assets/ du skill)
+#   ./emballer.sh [dossier-de-sortie]     (par défaut, ce dossier)
 # Il faut le SDK .NET 8 de Microsoft (celui des dépôts Ubuntu n'a pas la partie Windows). Marche sous Windows et Linux.
 set -euo pipefail
 source=$(cd "$(dirname "$0")" && pwd)
-sortie=${1:-$source/../assets}; mkdir -p "$sortie"; sortie=$(cd "$sortie" && pwd)
+sortie=${1:-$source}; mkdir -p "$sortie"; sortie=$(cd "$sortie" && pwd)
 travail=$(mktemp -d); trap 'rm -rf "$travail"' EXIT
 compiler() {
   mkdir -p "$travail/$1" "$travail/zip/$1/SyntheseTrous"

@@ -14,5 +14,5 @@ matrice-tests*.xlsx
 trous-*.json
 trous-*.csv
 # Fichiers de compilation du plugin Revit
-.claude/skills/tri-clash/plugin-revit/**/bin/
-.claude/skills/tri-clash/plugin-revit/**/obj/
+.claude/plugin-revit/**/bin/
+.claude/plugin-revit/**/obj/
