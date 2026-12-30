@@ -162,9 +162,11 @@ class Sujet:
 
     @property
     def elements(self):
-        """(éléments du réseau concerné, éléments en face), sans doublon."""
+        """(éléments du réseau concerné, éléments en face), sans doublon, le conflit le plus profond d'abord.
+
+        Un ordre fixe : le nom du sujet ne doit pas changer parce que Navisworks a renuméroté ses clashs."""
         ici, face = {}, {}
-        for c in self.clashs:
+        for c in sorted(self.clashs, key=lambda c: (c.distance_mm or 0, sorted((c.a.cle, c.b.cle)))):
             x, y = orienter(c)
             ici.setdefault(x.cle, x)
             face.setdefault(y.cle, y)

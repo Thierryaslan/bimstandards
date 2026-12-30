@@ -469,3 +469,10 @@ def test_architecture_nommee_et_classee(tmp_path):
         (t.ARBITRER, "Porte simple", "CVC / ARC"), (t.ARBITRER, "Dalles 600", "CVC / ARC"),
         (t.RESERVATION, "Cloison 98", "CVC / ARC"), (t.ARBITRER, "Trémie", "CVC / ARC")}
     assert len(alertes) == 1 and "Trémie" in alertes[0]
+
+
+def test_nom_du_sujet_independant_de_l_ordre_du_rapport(tmp_path):
+    coude = objet_revit(5, "PRJ_7010_RDC", "RDC", "Raccords de gaine", "Coude", "3D", "Coude", "AR")
+    l = [clash_revit(1, 0, gaine(1), chemin_cables(2), -0.01), clash_revit(2, 0.2, coude, chemin_cables(2), -0.04)]
+    titres = {analyser_revit(tmp_path, *ordre)[0][0].titre for ordre in (l, l[::-1])}
+    assert titres == {"Coude (AR) + 1 autre / Chemin de câbles avec raccords"}
