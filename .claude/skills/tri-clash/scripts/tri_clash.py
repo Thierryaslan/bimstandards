@@ -226,7 +226,10 @@ def lots_du_cote(test, cote, lots):
 
 
 def attribuer_lot(e, noms, regles, candidats):
-    """Du plus sûr au moins sûr : fichier, côté du test, calque, nom, famille. Sinon, dit entre quels lots on hésite."""
+    """Du plus sûr au moins sûr : fichier, côté du test, nom, famille. Sinon, dit entre quels lots on hésite.
+
+    Le calque ne sert pas : dans une maquette Revit, c'est le nom du niveau.
+    """
     lots = regles.get("lots", {})
     # Le fichier le plus précis d'abord : une maquette liée est dans un fichier hôte.
     lot = trouver_lot([n for n in reversed(e.chemin) if n.lower().endswith(EXTENSIONS)], lots)
@@ -234,9 +237,6 @@ def attribuer_lot(e, noms, regles, candidats):
         return lot
     if len(candidats) == 1:
         return candidats[0]
-    lot = regles.get("calques", {}).get(e.calque)
-    if lot and (not candidats or lot in candidats):
-        return lot
     if not candidats:
         return LOT_INCONNU
     lot = trouver_lot(noms, {k: v for k, v in lots.items() if k in candidats})
@@ -310,8 +310,8 @@ def lire_rapport(chemin, regles):
         xyz = tuple(_nombre(pos.get(k)) for k in "xyz") if pos is not None else (None,)
         repere, _, niveau = _texte(noeud, "gridlocation").rpartition(" : ")
         if not niveau:
-            niveau = next((_texte(o, "layer") for o in noeud.findall("clashobjects/clashobject")
-                           if _texte(o, "layer")), "")
+            niveau = next((o.calque for o in objets if o.calque), "")
+        niveau = regles.get("niveaux", {}).get(niveau.strip(), niveau)
         clashs.append(Clash(
             test=test.get("name", ""), type_test=(test.get("test_type") or "").lower(),
             nom=noeud.get("name", ""), guid=noeud.get("guid", ""), statut=(noeud.get("status") or "").lower(),
@@ -355,12 +355,16 @@ def lire_rapport(chemin, regles):
     sans_id = sum(1 for c in clashs if not (c.a.id and c.b.id))
     if sans_id:
         alertes.append(f"{sans_id} clash(s) sans ID d'élément : comparaison d'une semaine à l'autre moins fiable.")
-    inconnus = sorted({e.fichier or f"calque {e.calque or '(vide)'}" for e in elements if e.lot == LOT_INCONNU})
+    inconnus = sorted({e.fichier or "(maquette non indiquée)" for e in elements if e.lot == LOT_INCONNU})
     if inconnus:
-        alertes.append("Lot non reconnu pour : " + ", ".join(inconnus) + ". À ajouter dans [lots] ou [calques].")
-    hesitations = Counter((e.calque, e.lot) for e in elements if " ou " in e.lot)
-    for (calque, lot), n in hesitations.most_common():
-        alertes.append(f"Calque « {calque} » : {n} élément(s) de lot incertain ({lot}). À préciser dans [calques].")
+        alertes.append("Lot non reconnu pour : " + ", ".join(inconnus) + ". À ajouter dans [lots].")
+    hesitations = defaultdict(dict)
+    for e in elements:
+        if " ou " in e.lot:
+            hesitations[e.lot][e.cle] = f"{e.nom} (ID {e.id})"
+    for lot, noms in hesitations.items():
+        alertes.append(f"{len(noms)} élément(s) de lot incertain ({lot}) : " + ", ".join(list(noms.values())[:8])
+                       + ("…" if len(noms) > 8 else "") + ". Le chemin de l'élément dans l'export donnerait le lot.")
     autres = Counter(e.nom for e in elements if e.famille == "autre")
     if autres:
         alertes.append(f"{sum(autres.values())} élément(s) de nature non reconnue, dont : "
@@ -376,12 +380,15 @@ def charger_regles(chemin):
     except (OSError, tomllib.TOMLDecodeError) as e:
         raise SystemExit(f"Règles illisibles ({chemin}) : {e}")
     declares = set(regles.get("lots", {}))
-    cites = {"calques": regles.get("calques", {}).values(), "reglages.reseaux": regles.get("reglages", {}).get("reseaux", []),
+    cites = {"reglages.reseaux": regles.get("reglages", {}).get("reseaux", []),
              "familles": [x for v in regles.get("familles", {}).values() for x in v]}
     for endroit, noms in cites.items():
         if set(noms) - declares:
             raise SystemExit(f"Règles, {endroit} : lot absent de [lots] : {', '.join(sorted(set(noms) - declares))}.")
-    connues = {"nom", "tri", "entre", "penetration_max_mm", "mots", "sauf_mots", "test"}
+    connues = {"nom", "tri", "entre", "enfoncement_sous_mm", "mots", "sauf_mots", "test"}
+    inconnues = set(regles) - {"reglages", "lots", "niveaux", "familles", "regles"}
+    if inconnues:
+        raise SystemExit(f"Règles : partie inconnue {', '.join(sorted(inconnues))}.")
     for r in regles.get("regles", []):
         nom = r.get("nom", "(sans nom)")
         if r.get("tri") not in TRIS:
@@ -406,11 +413,11 @@ def correspond(regle, c):
         f, g = regle["entre"]
         if not ((_est(c.a, f) and _est(c.b, g)) or (_est(c.a, g) and _est(c.b, f))):
             return False
-    if "penetration_max_mm" in regle:
+    if "enfoncement_sous_mm" in regle:
         # Un doublon a une distance nulle et un test de jeu une distance positive : ce ne sont pas des contacts.
         if not c.type_test.startswith("hard") or c.distance_mm is None or c.distance_mm > 0:
             return False
-        if -c.distance_mm > regle["penetration_max_mm"] + 1e-6:
+        if -c.distance_mm >= regle["enfoncement_sous_mm"] - 1e-6:
             return False
     noms = " / ".join([c.a.nom, c.b.nom, *c.a.chemin, *c.b.chemin])
     if "mots" in regle and not any(contient_mot(noms, m) for m in regle["mots"]):
@@ -431,8 +438,8 @@ def trier(clashs, regles):
 
 def traversees_ecartees(clashs, regles):
     """Un seuil d'enfoncement trop haut écarte de vraies réservations : on le signale."""
-    seuils = {r["nom"]: r["penetration_max_mm"] for r in regles.get("regles", [])
-              if r["tri"] == IGNORER and "penetration_max_mm" in r}
+    seuils = {r["nom"]: r["enfoncement_sous_mm"] for r in regles.get("regles", [])
+              if r["tri"] == IGNORER and "enfoncement_sous_mm" in r}
     n = Counter(c.raison for c in clashs if c.tri == IGNORER and seuils.get(c.raison, 0) > 10
                 and any(_est(x, "reseau") and y.famille in ("paroi", "cloison") for x, y in ((c.a, c.b), (c.b, c.a))))
     return [f"La règle « {nom} » écarte {k} traversée(s) de mur, dalle ou cloison. Pour une traversée, l'enfoncement "

@@ -19,11 +19,11 @@ ELE = ["ELE", "ELEC", "CFO", "CFA", "ELECTRICITE"]
 SPK = ["SPK", "SPRINKLER", "SPRINKLAGE"]
 FLS = ["FLS"]
 
-# Si un côté du test mélange plusieurs lots, le calque peut dire lequel. À remplir pour chaque projet.
-[calques]
-# "NIV_R1" = "PLB"
+# Un même niveau porte souvent un nom différent dans chaque maquette. À remplir pour chaque projet.
+[niveaux]
+# "N01" = "R+1"
 
-# Dans ce même cas, certaines familles désignent le lot.
+# Si un côté du test mélange plusieurs lots, certaines familles désignent le lot.
 [familles]
 cable = ["ELE"]
 gaine = ["CVC"]
@@ -34,23 +34,25 @@ gaine = ["CVC"]
 # entre              : les deux familles d'éléments en conflit (l'ordre ne compte pas)
 #                      reseau (= gaine, canalisation, cable, calorifuge, equipement ou réseau de nature inconnue),
 #                      porteur (poutre, poteau, fondation), paroi (mur, sol, toit), cloison, plafond, autre
-# penetration_max_mm : seulement si l'enfoncement est inférieur ou égal à cette valeur (tests "dur")
-# mots / sauf_mots   : seulement si un de ces mots est présent / absent dans le nom des éléments
+# enfoncement_sous_mm : seulement si l'enfoncement est strictement inférieur à cette valeur (tests "dur")
 #                      ATTENTION : pour une traversée, l'enfoncement vaut à peu près le diamètre du réseau.
 #                      Un tube DN32 dans une dalle donne 32 mm, et il lui faut quand même un trou.
 #                      Un seuil de projet (« on ignore sous 40 mm ») se place donc APRÈS les traversées.
+# mots / sauf_mots   : seulement si un de ces mots est présent / absent dans le nom des éléments
 # test               : seulement si le nom du test Navisworks contient ce texte
 
 [[regles]]
-nom = "Simple contact (5 mm ou moins)"
+nom = "Contact de moins de 1 mm"
 tri = "À ignorer"
-penetration_max_mm = 5
+enfoncement_sous_mm = 1
 
-[[regles]]
-nom = "Calorifuge dans une cloison sans exigence feu repérée"
-tri = "À ignorer"
-entre = ["calorifuge", "cloison"]
-sauf_mots = ["CF", "EI", "REI", "coupe-feu", "coupe feu"]
+# Désactivée : aucun contact n'est accepté par défaut. Enlève les # pour l'utiliser sur un projet.
+
+# [[regles]]
+# nom = "Calorifuge dans une cloison sans exigence feu repérée"
+# tri = "À ignorer"
+# entre = ["calorifuge", "cloison"]
+# sauf_mots = ["CF", "EI", "REI", "coupe-feu", "coupe feu"]
 
 [[regles]]
 nom = "Réseau qui traverse un mur, un sol ou un toit"
@@ -66,7 +68,7 @@ entre = ["reseau", "cloison"]
 # [[regles]]
 # nom = "Sous le seuil du projet (20 mm)"
 # tri = "À ignorer"
-# penetration_max_mm = 20
+# enfoncement_sous_mm = 20
 
 [[regles]]
 nom = "Réseau dans un élément porteur (poutre, poteau, fondation)"

@@ -9,7 +9,19 @@ sys.path[:0] = [str(ICI.parent / "scripts"), str(ICI.parent / "exemple")]
 import fabriquer_exemple as ex  # noqa: E402
 import tri_clash as t  # noqa: E402
 
-REGLES = t.charger_regles(t.REGLES_PAR_DEFAUT)
+PAR_DEFAUT = t.REGLES_PAR_DEFAUT.read_text(encoding="utf-8")
+
+
+def activer(texte, nom):
+    """Enlève les # d'une règle proposée en commentaire."""
+    debut = texte.index(f'# [[regles]]\n# nom = "{nom}')
+    fin = texte.index("\n\n", debut)
+    return texte[:debut] + texte[debut:fin].replace("# ", "") + texte[fin:]
+
+
+# Règles plus souples que celles par défaut, pour tester aussi ce qui est ignoré.
+SOUPLES = activer(PAR_DEFAUT, "Calorifuge").replace("enfoncement_sous_mm = 1\n", "enfoncement_sous_mm = 6\n")
+REGLES = t.tomllib.loads(SOUPLES)
 
 
 def analyser(tmp_path, contenu, precedent=None, nom="r.xml"):
@@ -124,6 +136,9 @@ def test_regle_fausse_refusee(tmp_path, regle):
 # --- d'une semaine à l'autre
 
 def lancer(tmp_path, contenu, dossier, *options):
+    if "--regles" not in options:
+        (tmp_path / "souples.toml").write_text(SOUPLES, encoding="utf-8")
+        options += ("--regles", tmp_path / "souples.toml")
     (tmp_path / f"{dossier}.xml").write_text(contenu, encoding="utf-8")
     t.main([str(tmp_path / f"{dossier}.xml"), "--sortie", str(tmp_path / dossier), *map(str, options)])
     return tmp_path / dossier / "suivi-clash.xlsx"
@@ -237,12 +252,10 @@ def test_sans_id_la_comparaison_passe_par_le_guid(tmp_path):
 
 def seuil(tmp_path, valeur, avant_traversees):
     """Règles du projet avec un seuil, soit en changeant la première règle, soit au bon endroit."""
-    texte = t.REGLES_PAR_DEFAUT.read_text(encoding="utf-8")
     if avant_traversees:
-        texte = texte.replace("penetration_max_mm = 5", f"penetration_max_mm = {valeur}")
+        texte = SOUPLES.replace("enfoncement_sous_mm = 6", f"enfoncement_sous_mm = {valeur}")
     else:
-        texte = texte.replace("# [[regles]]", "[[regles]]").replace('# nom = "Sous', 'nom = "Sous').replace(
-            '# tri = "À', 'tri = "À').replace("# penetration_max_mm = 20", f"penetration_max_mm = {valeur}")
+        texte = activer(SOUPLES, "Sous le seuil").replace("enfoncement_sous_mm = 20", f"enfoncement_sous_mm = {valeur}")
     (tmp_path / "projet.toml").write_text(texte, encoding="utf-8")
     return tmp_path / "projet.toml"
 
@@ -314,28 +327,44 @@ def test_lots_deduits_des_jeux_de_selection(tmp_path):
     assert {c.raison for c in clashs} == {"Deux réseaux au même endroit"}
     assert {c.niveau for c in clashs} == {"RDC"} and clashs[0].repere == "A-F 02"
     texte = " ".join(alertes)
-    assert "2 groupe(s)" in texte and "Chemin des éléments absent" in texte and "Calque « BIM_N0 » : 2" in texte
+    assert "2 groupe(s)" in texte and "Chemin des éléments absent" in texte and "2 élément(s) de lot incertain" in texte and "PVC (ID 23)" in texte
     assert "nature non reconnue" not in texte
 
 
-def test_calque_precise_le_lot_sans_perdre_le_suivi(tmp_path):
+def test_noms_de_niveaux_relies(tmp_path):
+    sans_grille = rapport_minimal().replace("<gridlocation>A-F 02 : RDC</gridlocation>", "").replace("<layer>RDC<", "<layer>N0<")
+    (tmp_path / "r.xml").write_text(sans_grille, encoding="utf-8")
+    regles = t.tomllib.loads(PAR_DEFAUT.replace('# "N01" = "R+1"', '"N0" = "RDC"'))
+    sujets, *_ = t.analyser(tmp_path / "r.xml", regles)
+    assert {n for s in sujets for n in s.niveaux} == {"RDC"}
+
+
+def test_preciser_un_lot_ne_perd_pas_le_suivi(tmp_path):
     s1 = lancer(tmp_path, rapport_minimal(), "s1")
-    texte = t.REGLES_PAR_DEFAUT.read_text(encoding="utf-8").replace('# "NIV_R1" = "PLB"', '"BIM_N0" = "PLB"\n"RDC" = "ELE"')
-    (tmp_path / "projet.toml").write_text(texte, encoding="utf-8")
-    s2 = lancer(tmp_path, rapport_minimal(), "s2", "--precedent", s1, "--regles", tmp_path / "projet.toml")
+    s2 = lancer(tmp_path, rapport_minimal(DROITE.split(";")[1]), "s2", "--precedent", s1)
     assert {l["État"] for l in lire(s2)} == {t.PERSISTANT}
-    # Le calque ne contredit jamais un côté du test qui n'a qu'un lot.
-    assert {l["Lot 1"] for l in lire(s2, "Détail")} == {"CVC"}
-    assert {l["Lot 2"] for l in lire(s2, "Détail")} == {"ELE", "PLB"}
+    assert {l["Lot 2"] for l in lire(s2, "Détail")} == {"PLB"}
+
+
+@pytest.mark.parametrize("mm,tri", [(0.9, t.IGNORER), (1, t.ARBITRER), (4, t.ARBITRER)])
+def test_par_defaut_seul_un_contact_de_moins_de_1_mm_est_ignore(tmp_path, mm, tri):
+    (tmp_path / "r.xml").write_text(un_test(ex.xml_clash(1, ex.CDC, ex.TUBE_EF, -mm / 1000)), encoding="utf-8")
+    assert t.analyser(tmp_path / "r.xml", t.charger_regles(t.REGLES_PAR_DEFAUT))[0][0].tri == tri
+
+
+def test_par_defaut_l_exemple_n_ignore_que_l_approuve(tmp_path):
+    (tmp_path / "r.xml").write_text(ex.semaine1(), encoding="utf-8")
+    sujets, *_ = t.analyser(tmp_path / "r.xml", t.charger_regles(t.REGLES_PAR_DEFAUT))
+    assert [s.raison for s in sujets if s.tri == t.IGNORER] == ["Déjà approuvé dans Navisworks"]
 
 
 def test_jeu_de_selection_inconnu_ne_donne_pas_de_lot(tmp_path):
     sujets, _, alertes = analyser(tmp_path, rapport_minimal(DROITE + ";lcop_selection_set_tree/X/MAQ ZZZ"))
     assert {c.b.lot for s in sujets for c in s.clashs} == {t.LOT_INCONNU}
-    assert any("calque BIM_N0" in a for a in alertes)
+    assert any("maquette non indiquée" in a for a in alertes)
 
 
 def test_lot_non_declare_refuse(tmp_path):
-    (tmp_path / "r.toml").write_text('[lots]\nCVC = ["CVC"]\n[calques]\nA = "PLOMB"\n', encoding="utf-8")
+    (tmp_path / "r.toml").write_text('[lots]\nCVC = ["CVC"]\n[familles]\ncable = ["PLOMB"]\n', encoding="utf-8")
     with pytest.raises(SystemExit, match="PLOMB"):
         t.charger_regles(tmp_path / "r.toml")
