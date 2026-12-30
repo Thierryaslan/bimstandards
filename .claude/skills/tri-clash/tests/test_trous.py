@@ -21,6 +21,9 @@ ENDROITS = {  # position dans la maquette, enfoncement en m -> état attendu
     "à côté": ((2.15, 0.1, 2.8), 0.3, "Trou à côté"),
     "tête de voile": ((3.0, 0.1, 3.97), 0.05, "Au bord de la paroi"),
     "dans le trou": ((1.4, 0.1, 2.85), 0.2, "Trou présent"),
+    "réservation posée": ((7.5, 0.1, 2.5), 0.14, "Réservation posée, pas percée"),
+    "réservation à côté": ((7.5, 0.1, 2.2), 0.05, "Trou à côté"),
+    "réservation refusée": ((3.9, 0.1, 0.8), 0.2, "Réservation refusée ou supprimée"),
 }
 
 
@@ -55,6 +58,31 @@ def test_chaque_cas_et_les_deux_systemes_de_coordonnees(tmp_path, liste, repere)
     trouves, alertes = etats(tmp_path, liste, repere=repere)
     assert trouves == {nom: attendu for nom, (*_, attendu) in ENDROITS.items()}
     assert len(alertes) == 1 and "plus ancienne" in alertes[0]  # à cause de « dans le trou »
+
+
+def test_reservation_posee_detail(tmp_path, liste):
+    r = rapport(tmp_path, endroits={n: ENDROITS[n] for n in ENDROITS if "réservation" in n})
+    sujets, *_ = t.analyser(r, t.charger_regles(t.REGLES_PAR_DEFAUT), trous=[liste])
+    assert {c.a.nom: c.trou_detail for s in sujets for c in s.clashs} == {
+        "réservation posée": "Ø140 mm, ni validée ni refusée, ID 901", "réservation refusée": "300 x 200 mm, refusée, ID 903",
+        "réservation à côté": "réservation Ø140 mm posée mais pas percée, à 23 cm, ID 901"}
+
+
+def test_liste_de_la_premiere_version_signalee(tmp_path, liste):
+    donnees = json.loads(liste.read_text(encoding="utf-8"))
+    del donnees["reservations"]
+    liste.write_text(json.dumps(donnees), encoding="utf-8")
+    trouves, alertes = etats(tmp_path, liste, endroits={"réservation posée": ENDROITS["réservation posée"]})
+    assert trouves == {"réservation posée": "Aucun trou"} and len(alertes) == 1 and "première version" in alertes[0]
+
+
+def test_reseau_dans_son_objet_de_reservation(tmp_path):
+    chemin = tmp_path / "r.xml"
+    objet = ex.element("STR", "Modèles génériques", "RSV_ROND", 901)
+    chemin.write_text(ex.xml_rapport([ex.xml_test("T", [
+        ex.xml_clash(1, ex.GAINE, objet, -0.1), ex.xml_clash(2, ex.GAINE, VOILE, -0.3)])]), encoding="utf-8")
+    sujets, _, alertes = t.analyser(chemin, t.charger_regles(t.REGLES_PAR_DEFAUT))
+    assert sorted(s.tri for s in sujets) == [t.RESERVATION, t.IGNORER] and alertes == []
 
 
 def test_autre_indice_signale(tmp_path, liste):

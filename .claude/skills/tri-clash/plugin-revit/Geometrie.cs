@@ -47,11 +47,29 @@ namespace SyntheseTrous
         public static P Centre(List<P> c) => new(
             (c.Min(p => p.X) + c.Max(p => p.X)) / 2, (c.Min(p => p.Y) + c.Max(p => p.Y)) / 2, (c.Min(p => p.Z) + c.Max(p => p.Z)) / 2);
 
-        public static double Aire(List<P> c)
+        static P Orientation(List<P> c)
         {
             var total = new P();
             for (var i = 0; i < c.Count; i++) total += (c[i] - c[0]).Vectoriel(c[(i + 1) % c.Count] - c[0]);
-            return total.Norme / 2;
+            return total;
+        }
+
+        public static double Aire(List<P> c) => Orientation(c).Norme / 2;
+        public static P Normale(List<P> c) => Orientation(c).Unitaire;
+
+        /// <summary>Le point est-il dans le contour, vu dans l'axe de la paroi ?</summary>
+        public static bool Dedans(P p, List<P> contour, P normale)
+        {
+            var u = (Math.Abs(normale.Z) < 0.9 ? new P(0, 0, 1) : new P(1, 0, 0)).Vectoriel(normale).Unitaire;
+            var v = normale.Vectoriel(u);
+            var dedans = false;
+            for (var i = 0; i < contour.Count; i++)
+            {
+                P a = contour[i] - p, b = contour[(i + 1) % contour.Count] - p;
+                double x1 = a.Scalaire(u), y1 = a.Scalaire(v), x2 = b.Scalaire(u), y2 = b.Scalaire(v);
+                if (y1 > 0 != y2 > 0 && x1 - y1 * (x2 - x1) / (y2 - y1) > 0) dedans = !dedans;
+            }
+            return dedans;
         }
 
         static double Etendue(List<P> c, P axe) => c.Max(p => p.Scalaire(axe)) - c.Min(p => p.Scalaire(axe));

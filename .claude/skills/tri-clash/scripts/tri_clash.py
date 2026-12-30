@@ -443,7 +443,8 @@ def lire_rapport(chemin, regles):
     if muets:
         alertes.append(f"Aucun clash dans aucun test pour : {', '.join(muets)}. Vérifie dans Navisworks que ce jeu contient bien "
                        "des éléments.")
-    autres = Counter(e.nom for e in elements if e.famille == "autre")
+    autres = Counter(e.nom for e in elements if e.famille == "autre"
+                     and not any(contient_mot(e.nom, m) for m in ("reservation", "reservations", "rsv")))
     if autres:
         alertes.append(f"{sum(autres.values())} élément(s) de nature non reconnue, dont : "
                        + ", ".join(n or "(sans nom)" for n, _ in autres.most_common(5)))
@@ -559,8 +560,9 @@ def traversees_ecartees(clashs, regles):
 
 # --------------------------------------------------------------------------- trous relevés dans Revit
 
-ETATS_TROU = (TROU_ABSENT, TROU_FAUX, TROU_VOISIN, TROU_BORD, TROU_PRESENT, TROU_INCONNU) = (
-    "Aucun trou", "Trop petit ou décalé", "Trou à côté", "Au bord de la paroi", "Trou présent", "Non contrôlé")
+ETATS_TROU = (TROU_ABSENT, TROU_REFUSE, TROU_FAUX, TROU_VOISIN, TROU_BORD, TROU_POSE, TROU_PRESENT, TROU_INCONNU) = (
+    "Aucun trou", "Réservation refusée ou supprimée", "Trop petit ou décalé", "Trou à côté", "Au bord de la paroi",
+    "Réservation posée, pas percée", "Trou présent", "Non contrôlé")
 MARGE_TROU_M = 0.05    # le point de clash n'est pas exactement au bord du trou
 DEDANS_M = 0.02
 VOISIN_M = 0.5         # plus loin, le trou est pour un autre réseau
@@ -604,6 +606,34 @@ def distance_contour(p, contour):
     return -proche if dedans else proche
 
 
+def taille_trou(t):
+    return f"Ø{t['largeur_mm']}" if t["forme"] == "rond" else f"{t['largeur_mm']} x {t['hauteur_mm']}"
+
+
+def distance_boite(p, centre, axes):
+    """Distance du point à une boîte, donnée par son centre et ses trois demi-côtés. 0 à l'intérieur."""
+    carre = 0.0
+    for a in axes:
+        demi = math.hypot(*a)
+        carre += max(0.0, abs(sum((p[i] - centre[i]) * a[i] for i in range(3))) / demi - demi) ** 2
+    return math.sqrt(carre)
+
+
+def etat_reservation(point, enfoncement_m, etat, reservations):
+    """Corrige l'état d'un clash si un objet de réservation est posé là sans percer la paroi. None sinon."""
+    ecart, r = min(((distance_boite(point, r["centre"], r["axes"]), r) for r in reservations), key=lambda x: x[0], default=(math.inf, None))
+    if etat == TROU_PRESENT or not r:
+        return None
+    if ecart <= MARGE_TROU_M + min(enfoncement_m, 0.1):
+        cases = simplifier(" ".join(r["cases"]))
+        avis = [mot for racine, mot in (("refus", "refusée"), ("suppr", "supprimée"), ("valid", "validée")) if racine in cases]
+        refusee = "refusée" in avis or "supprimée" in avis
+        return TROU_REFUSE if refusee else TROU_POSE, f"{taille_trou(r)} mm, {' et '.join(avis) or 'ni validée ni refusée'}, ID {r['id']}"
+    if etat == TROU_ABSENT and ecart <= VOISIN_M:
+        return TROU_VOISIN, f"réservation {taille_trou(r)} mm posée mais pas percée, à {round(ecart * 100)} cm, ID {r['id']}"
+    return None
+
+
 def etat_du_trou(point, enfoncement_m, paroi):
     """(état, détail) pour un clash dans une paroi. Le point et les contours sont dans le même repère."""
     marge = MARGE_TROU_M + min(enfoncement_m, 0.1)
@@ -611,8 +641,7 @@ def etat_du_trou(point, enfoncement_m, paroi):
                       default=(math.inf, None))
     detail = ""
     if trou:
-        taille = f"Ø{trou['largeur_mm']}" if trou["forme"] == "rond" else f"{trou['largeur_mm']} x {trou['hauteur_mm']}"
-        detail = f"trou {taille} mm" + ("" if trou["traversant"] else ", vu d'un seul côté")
+        detail = f"trou {taille_trou(trou)} mm" + ("" if trou["traversant"] else ", vu d'un seul côté")
         detail += f", à {max(0, round(ecart * 100))} cm" if ecart > DEDANS_M else ""
     if ecart < -DEDANS_M:
         return TROU_PRESENT, detail
@@ -659,13 +688,22 @@ def comparer_trous(clashs, listes):
             continue
 
         repere, places = liste["reperes"][nom], {}
+        zero = placer([[0, 0, 0]], repere)[0]
+        posees = [{**r, "centre": placer([r["centre"]], repere)[0],
+                   "axes": [[a[i] - zero[i] for i in range(3)] for a in placer(r["axes"], repere)]}
+                  for r in liste.get("reservations", []) if r["percee"] is not True]
+        if "reservations" not in liste:
+            alertes.append(f"La liste de {maquette} vient de la première version du plugin : elle ne dit pas si une réservation est "
+                           "posée sans être percée. Refais-la avec la nouvelle version avant de conclure « Aucun trou ».")
         for (c, y, paroi), ecart in zip(lus, ecarts(repere)):
             if ecart > HORS_PAROI_M:
                 continue
             if y.id not in places:
                 places[y.id] = {"bords": [placer(b, repere) for b in paroi["bords"]],
                                 "trous": [{**t, "contour": placer(t["contour"], repere)} for t in paroi["trous"]]}
-            c.trou, c.trou_detail = etat_du_trou(c.point, max(0.0, -(c.distance_mm or 0) / 1000), places[y.id])
+            enfoncement = max(0.0, -(c.distance_mm or 0) / 1000)
+            c.trou, c.trou_detail = etat_du_trou(c.point, enfoncement, places[y.id])
+            c.trou, c.trou_detail = etat_reservation(c.point, enfoncement, c.trou, posees) or (c.trou, c.trou_detail)
             traites.add(id(c))
         fichiers = Counter(y.fichier for c, y, _ in lus if id(c) in traites and y.fichier)
         for c, y, paroi in touches:

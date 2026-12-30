@@ -7,7 +7,7 @@ namespace Autodesk.Revit.DB
 {
     public class XYZ(double x, double y, double z) { public double X = x, Y = y, Z = z; }
     public record ElementId(long Value);
-    public enum BuiltInCategory { OST_Walls, OST_Floors, OST_StructuralFoundation, OST_Roofs }
+    public enum BuiltInCategory { OST_Walls, OST_Floors, OST_StructuralFoundation, OST_Roofs, OST_GenericModel }
     public class Options { }
     public class Category { public string Name = ""; }
     public class Curve(params XYZ[] points) { public IList<XYZ> Tessellate() => points; }
@@ -22,7 +22,8 @@ namespace Autodesk.Revit.DB
     }
     public class GeometryObject { }
     public class GeometryElement : List<GeometryObject> { }
-    public class Solid : GeometryObject { public double Volume = 1; public List<Face> Faces = []; }
+    public class Solid : GeometryObject { public double Volume = 1; public List<Face> Faces = []; public List<Edge> Edges = []; }
+    public class Edge(params XYZ[] points) { public IList<XYZ> Tessellate() => points; }
     public class GeometryInstance : GeometryObject { public GeometryElement Contenu = []; public GeometryElement GetInstanceGeometry() => Contenu; }
     public class Element
     {
@@ -32,7 +33,23 @@ namespace Autodesk.Revit.DB
         public BuiltInCategory Type;
         public Func<GeometryElement?> Forme = () => null;
         public GeometryElement? get_Geometry(Options o) => Forme();
+        public List<Parameter> Parameters = [];
     }
+    public enum StorageType { Integer, String }
+    public record ForgeTypeId(string Nom);
+    public static class SpecTypeId { public static class Boolean { public static ForgeTypeId YesNo = new("yesno"); } }
+    public class Definition(string nom, string genre) { public string Name = nom; public ForgeTypeId GetDataType() => new(genre); }
+    public class Parameter(string nom, object? valeur, string genre = "yesno")
+    {
+        public Definition Definition = new(nom, genre);
+        public bool HasValue => valeur != null;
+        public StorageType StorageType => valeur is string ? StorageType.String : StorageType.Integer;
+        public int AsInteger() => (int)valeur!;
+        public string AsString() => (string)valeur!;
+    }
+    public class Transform { public XYZ BasisX = new(1, 0, 0), BasisY = new(0, 1, 0), BasisZ = new(0, 0, 1); }
+    public class FamilySymbol { public string FamilyName = ""; }
+    public class FamilyInstance : Element { public FamilySymbol Symbol = new(); public Transform Repere = new(); public Transform GetTransform() => Repere; }
     public class Level : Element { public double ProjectElevation; }
     public class ProjectPosition { public double EastWest, NorthSouth, Elevation; }
     public class ProjectLocation { public Func<XYZ, ProjectPosition> Calcul = _ => new(); public ProjectPosition GetProjectPosition(XYZ p) => Calcul(p); }
@@ -46,9 +63,11 @@ namespace Autodesk.Revit.DB
     public class FilteredElementCollector(Document doc, ICollection<ElementId>? ids = null)
     {
         BuiltInCategory categorie;
+        Type? classe;
+        public FilteredElementCollector OfClass(Type t) { classe = t; return this; }
         public FilteredElementCollector OfCategory(BuiltInCategory c) { categorie = c; return this; }
         public FilteredElementCollector WhereElementIsNotElementType() => this;
-        public IList<Element> ToElements() => doc.Elements.Where(e => e is not Level && e.Type == categorie && (ids == null || ids.Contains(e.Id))).ToList();
+        public IList<Element> ToElements() => doc.Elements.Where(e => (classe != null ? classe.IsInstanceOfType(e) : e is not Level && e.Type == categorie) && (ids == null || ids.Contains(e.Id))).ToList();
     }
 }
 

@@ -67,7 +67,8 @@ Les rapports contiennent des données de projet. Ne les ajoute pas à un dépôt
 - **Réservations déjà percées** : demande si elles le sont, et dans quel indice de la maquette structure. Un réseau qui
   passe bien dans son trou ne donne aucun clash. Une « Réservation » veut donc dire trou manquant, ou trou absent de la
   version chargée. Propose le plugin Revit « Lister les trous » (`references/trous-revit.md`) : il relève tous les trous
-  de la maquette structure, et la colonne « Trou dans Revit » dit alors s'il en existe un à l'endroit du clash. Sans lui,
+  de la maquette structure, et la colonne « Trou dans Revit » dit alors s'il en existe un à l'endroit du clash. Il distingue aussi une réservation
+  posée mais pas percée : la demande existe déjà, c'est la structure qu'il faut relancer. Sans lui,
   fais comparer un mur dans Revit et dans Navisworks avant de diffuser la liste.
 - **Volumes de pièces** : les pièces Revit sont des volumes, pas des objets. Leurs clashs sont ignorés et restent au Détail.
   S'il y en a beaucoup et presque aucun avec une cloison ou un plafond, demande si le jeu architecture contient bien ces

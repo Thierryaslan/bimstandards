@@ -52,7 +52,7 @@ double c30 = Math.Cos(0.5), s30 = Math.Sin(0.5);
 var doc = new Document { Elements = [
     new Level { Id = new(1), Name = "RDC" },
     Creer(101, "Voile \"20\"", BuiltInCategory.OST_Walls, () => [Plaque(Rectangle(0, 0, 8, 4), [Rectangle(1, 2.6, 0.8, 0.5), Cercle(5, 3, 0.1)], [Rectangle(6.5, 1, 0.3, 0.3)], 0.2, Mur)]),
-    Creer(102, "Voile 20", BuiltInCategory.OST_Walls, () => [Plaque(Rectangle(0, 0, 5, 4), [], [], 0.2, Mur)]),
+    Creer(102, "Voile 20", BuiltInCategory.OST_Walls, () => [Plaque(Rectangle(0, 0, 5, 4), [], [], 0.2, (u, v, w) => Mur(u, v, w + 3))]),
     Creer(103, "Voile courbe", BuiltInCategory.OST_Walls, () => [new Solid { Faces = [new CylindricalFace { Area = 500 }] }]),
     Creer(104, "Voile abîmé", BuiltInCategory.OST_Walls, () => throw new InvalidOperationException("géométrie")),
     Creer(105, "Mur-rideau", BuiltInCategory.OST_Walls, () => []),
@@ -60,6 +60,24 @@ var doc = new Document { Elements = [
 ] };
 doc.ActiveProjectLocation.Calcul = p => new ProjectPosition
     { EastWest = 100 / Pied + p.X * c30 - p.Y * s30, NorthSouth = 200 / Pied + p.X * s30 + p.Y * c30, Elevation = 50 / Pied + p.Z };
+
+// --- objets de réservation dans le voile 101 : un pas percé, un percé, un refusé, un en l'air, et une étiquette sans volume
+FamilyInstance Poser(long id, string famille, P centre, double l, double p, double h, bool rond, params Parameter[] cases)
+{
+    XYZ Pt(double x, double y, double z) => new((centre.X + x) / Pied, (centre.Y + y) / Pied, (centre.Z + z) / Pied);
+    var aretes = new List<Edge>();
+    foreach (var y in new[] { -p / 2, p / 2 })
+        aretes.Add(new Edge((rond ? Cercle(0, 0, l / 2) : Rectangle(-l / 2, -h / 2, l, h)).Select(q => Pt(q.U, y, q.V)).ToArray()));
+    return new FamilyInstance { Id = new(id), Name = "Type", Type = BuiltInCategory.OST_GenericModel, LevelId = new(1), Symbol = new() { FamilyName = famille },
+        Parameters = [.. cases], Forme = () => l == 0 ? [] : [new GeometryInstance { Contenu = [new Solid { Edges = aretes, Faces = [rond ? new CylindricalFace() : new PlanarFace()] }] }] };
+}
+doc.Elements.AddRange([
+    Poser(901, "RSV_ROND", new(7.5, 0.1, 2.5), 0.14, 0.2, 0.14, true, new("Reservation_Validée", 0), new("Structure", 1), new("RSV_Statut_Avis", "")),
+    Poser(902, "Réservation rectangulaire", new(1.4, 0.1, 2.85), 0.8, 0.2, 0.5, false, new("Reservation_Validée", 1), new("RSV_Statut", "BPE")),
+    Poser(903, "RSV_RECT", new(3.9, 0.1, 0.8), 0.3, 0.2, 0.2, false, new("Reservation_Refusée", 1), new("Profondeur_Reservation", 1, "length")),
+    Poser(904, "RSV_RECT", new(20, 20, 1), 0.3, 0.2, 0.2, false),
+    Poser(905, "RSV_Etiquette", new(3, 0.1, 1.3), 0, 0, 0, false),
+    Poser(906, "Fourreau", new(3, 0.1, 1.3), 0.1, 0.2, 0.1, true)]);
 
 var options = new Options();
 List<Paroi> Lire(ICollection<ElementId>? ids = null) => Lecture.Chercher(doc, ids).Select(e => Lecture.Lire(doc, e, options)).OfType<Paroi>().ToList();
@@ -81,15 +99,24 @@ var speciales = Lire([new(301), new(302)]);
 Verifier("mur en biais", Resume(speciales[0]), "rectangulaire 600 x 300 traverse");
 Verifier("dalle en pente", Resume(speciales[1]), "rond Ø300 traverse");
 
-Verifier("affichage d'une sélection", Fichier.Resume(Lire([new(101)])).Replace("\r", ""),
+var posees = Reservations.Lire(doc, options);
+Reservations.Situer(posees, parois);
+Verifier("réservations", string.Join(" | ", posees.Select(r => $"{r.Id} {r.Forme} {r.Dimensions} {r.Situation} {r.Paroi} [{string.Join(", ", r.Cases)}]")),
+    "901 rond Ø140 réservation pas percée 101 [] | 902 rectangulaire 800 x 500 réservation percée 101 [RSV_Statut : BPE, Reservation_Validée] | " +
+    "903 rectangulaire 300 x 200 réservation pas percée 101 [Reservation_Refusée] | 904 rectangulaire 300 x 200 réservation hors paroi  []");
+
+Verifier("affichage d'une sélection", Fichier.Resume(Lire([new(101)]), posees).Replace("\r", ""),
     "Voile \"20\" (ID 101)\n  rectangulaire 800 x 500 mm, bas à 2,60 m du niveau RDC\n  rond Ø200 mm, bas à 2,90 m du niveau RDC\n" +
-    "  rectangulaire 300 x 300 mm, bas à 1,00 m du niveau RDC, vu d'un seul côté\n");
+    "  rectangulaire 300 x 300 mm, bas à 1,00 m du niveau RDC, vu d'un seul côté\n" +
+    "  Réservation posée, PAS PERCÉE : rond Ø140 mm, bas à 2,43 m du niveau RDC (ID 901, aucune case cochée)\n" +
+    "  Réservation posée, PAS PERCÉE : rectangulaire 300 x 200 mm, bas à 0,70 m du niveau RDC (ID 903, Reservation_Refusée)\n");
 
 var sortie = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "trous-PRJ_STR_R12.json");
-var csv = Fichier.Ecrire(sortie, "PRJ_STR_R12", "2024", Lecture.Reperes(doc), parois);
+var csv = Fichier.Ecrire(sortie, "PRJ_STR_R12", "2024", Lecture.Reperes(doc), parois, posees);
 var lignes = File.ReadAllLines(csv);
-Verifier("tableau Excel", lignes[1], "101;Murs;Voile \"20\";RDC;rectangulaire;800;500;oui;2,60;101,229;200,671;52,850");
-Verifier("lignes du tableau", lignes.Length, 5);
+Verifier("tableau Excel", lignes[1], "trou;101;Murs;Voile \"20\";RDC;rectangulaire;800;500;traverse;2,60;101,229;200,671;52,850");
+Verifier("lignes du tableau", lignes.Length, 9);
+Verifier("réservation dans le tableau", lignes[5], "réservation pas percée;901;RSV_ROND;Type;RDC;rond;140;140;paroi 101, aucune case cochée;2,43;106,534;203,683;52,500");
 using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(sortie)); // plante si la virgule décimale s'y glisse
 Verifier("nom relu avec ses guillemets", json.RootElement.GetProperty("parois").GetProperty("101").GetProperty("type").GetString(), "Voile \"20\"");
 Verifier("coordonnées partagées", json.RootElement.GetProperty("reperes").GetProperty("partage")[0][1].GetDouble(), 200.0);

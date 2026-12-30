@@ -1,11 +1,13 @@
 # Relever les trous dans Revit
 
 Le plugin Revit **Lister les trous** lit la maquette structure et écrit la liste de ses trous. tri-clash dit ensuite, pour
-chaque clash avec un mur ou une dalle, si un trou existe à cet endroit. Il ne modifie rien dans Revit : sa commande est
+chaque clash avec un mur ou une dalle, si un trou existe à cet endroit. Il lit aussi les **objets de réservation** (familles dont
+le nom contient « réservation », « RSV » ou « percement ») et dit s'ils percent vraiment la paroi. Il ne modifie rien dans Revit : sa commande est
 déclarée en lecture seule.
 
-Le plugin prêt à installer est `assets/plugin-lister-les-trous.zip`, pour Revit 2023, 2024 et 2025. Il a été essayé avec une
-fausse maquette, pas encore dans Revit. Au premier usage chez quelqu'un, fais donc faire l'essai sur un mur, ci-dessous.
+Le plugin prêt à installer est `assets/plugin-lister-les-trous.zip`, pour Revit 2023, 2024 et 2025. La lecture des trous a
+tourné sur une vraie maquette dans Revit 2023. Celle des objets de réservation n'a été essayée que sur une fausse maquette. Au premier
+usage chez quelqu'un, fais donc faire l'essai sur un mur, ci-dessous.
 
 ## Installer
 
@@ -17,7 +19,7 @@ fausse maquette, pas encore dans Revit. Au premier usage chez quelqu'un, fais do
 4. Ouvre Revit. Il signale un plugin non signé : choisis de toujours le charger. L'onglet **Synthèse**, ou celui choisi ci-dessous, contient
    le bouton.
 
-Si l'onglet manque : vérifie l'année du dossier, que le `.addin` n'est pas dans un sous-dossier, et que le `.dll` est débloqué
+« Assemblage introuvable » au démarrage : le dossier `SyntheseTrous` n'est pas à côté du `.addin`. Si l'onglet manque : vérifie l'année du dossier, que le `.addin` n'est pas dans un sous-dossier, et que le `.dll` est débloqué
 (clic droit > Propriétés). Sur un poste d'entreprise, le service informatique doit parfois l'autoriser. Pour le désinstaller,
 supprime ces deux éléments.
 
@@ -44,7 +46,9 @@ Ces fichiers contiennent des données de projet : ne les publie pas.
 
 | Trou dans Revit | Ce que ça veut dire |
 |---|---|
-| Aucun trou | Rien à moins de 50 cm : réservation à demander, ou réseau à déplacer |
+| Aucun trou | Ni trou ni réservation posée à moins de 50 cm : réservation à demander, ou réseau à déplacer |
+| Réservation refusée ou supprimée | Un objet est posé là, mais sa case « refusée » ou « supprimée » est cochée : réseau à déplacer, ou à rediscuter |
+| Réservation posée, pas percée | La demande existe déjà, le mur n'est pas encore percé : relancer la structure, ne pas redemander |
 | Trop petit ou décalé | Le clash est au bord d'un trou |
 | Trou à côté | Un trou à moins de 50 cm : décalé, ou prévu pour un autre réseau |
 | Au bord de la paroi | Près du bord du mur ou d'une ouverture qui le touche (porte, passage en tête de voile) : à regarder |

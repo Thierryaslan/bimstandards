@@ -65,6 +65,13 @@ nom = "Volume de pièce Revit, pas un objet"
 tri = "À ignorer"
 entre = ["piece", "tout"]
 
+# Si la paroi n'est pas percée, le clash avec la paroi elle-même reste dans la liste.
+[[regles]]
+nom = "Objet de réservation : le réseau passe dans sa réservation"
+tri = "À ignorer"
+entre = ["reseau", "autre"]
+mots = ["reservation", "reservations", "rsv"]
+
 # Trois cas où le réseau dépasse peu dans la paroi : un nouveau trou ne règle sans doute rien, il faut regarder.
 [[regles]]
 nom = "Dépasse peu dans la paroi : trou trop petit ou décalé, contact, ou arrêt dedans"
