@@ -202,7 +202,7 @@ namespace SyntheseTrous
             return lumiere;
         }
 
-        static Maillage? Mailler(Objet o, Options options, ref int lumieres)
+        public static Maillage? Mailler(Objet o, Options options, ref int lumieres)
         {
             var ignorees = 0;
             var sommets = new List<P>();

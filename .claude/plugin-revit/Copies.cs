@@ -13,7 +13,7 @@ namespace SyntheseTrous
     /// </summary>
     public static class Copies
     {
-        const double Pareil = 0.002, Portee = 2, Proche = 0.5, Voisinage = 10; // mètres
+        const double Pareil = 0.002, MemeVolume = 0.005, Portee = 2, Proche = 0.5, Voisinage = 10; // mètres
 
         static readonly BuiltInParameter[] Tailles =
         [
@@ -39,16 +39,35 @@ namespace SyntheseTrous
                 return cotes != "" ? cotes : string.Join("-", Regex.Matches(e.get_Parameter(BuiltInParameter.RBS_CALCULATED_SIZE)?.AsString() ?? "", @"\d+").Cast<Match>().Select(m => m.Value));
             }
 
-            /// <summary>En collant, Revit peut renommer « Coude » en « Coude1 », ou prendre une famille déjà là. Le nom ne sert donc que pour un objet sans taille.</summary>
+            /// <summary>
+            /// En collant, Revit peut renommer « Coude » en « Coude1 », ou prendre une famille déjà là. Le nom ne sert donc que pour un objet sans taille,
+            /// et sans son préfixe : « CVC_Radiateur » et « 1301_GCL_Radiateur » sont le même appareil.
+            /// </summary>
             static string LireNom(Objet o)
             {
                 var type = o.Maquette.Doc.GetElement(o.Element.GetTypeId()) as ElementType;
                 string Net(string? nom) => (nom ?? "").TrimEnd("0123456789 ".ToCharArray());
-                return Net(type?.FamilyName) + "|" + Net(type?.Name);
+                return Net(type?.FamilyName?.Split('_').Last()) + "|" + Net(type?.Name);
             }
 
+            /// <summary>Un appareil, sans taille dans Revit. Son volume n'est lu que s'il faut le comparer.</summary>
+            public bool Appareil => Points.Length == 1 && Taille == "";
+            readonly Lazy<Maillage?> volume = new(() =>
+            {
+                var lumieres = 0;
+                try { return Detection.Mailler(objet, new Options { DetailLevel = ViewDetailLevel.Fine }, ref lumieres); }
+                catch (Autodesk.Revit.Exceptions.ApplicationException) { return null; }
+            });
+            static P Milieu(P a, P b) => (a + b) * 0.5;
+            public P Boite => Milieu(Objet.Min, Objet.Max);
+            bool MemesCotes(Trace autre) => volume.Value is { } a && autre.volume.Value is { } b
+                && (a.Max - a.Min - (b.Max - b.Min)) is var d && Math.Max(Math.Abs(d.X), Math.Max(Math.Abs(d.Y), Math.Abs(d.Z))) <= MemeVolume;
+            /// <summary>Le même volume, à cet écart près : même si la famille est posée par un autre point.</summary>
+            public bool VolumeSuit(Trace copie, P ecart) => Appareil && copie.Appareil && (Boite + ecart - copie.Boite).Norme <= Proche && MemesCotes(copie)
+                && (Milieu(volume.Value!.Min, volume.Value.Max) + ecart - Milieu(copie.volume.Value!.Min, copie.volume.Value.Max)).Norme <= MemeVolume;
+
             public bool Droit => Points.Length == 2;
-            public bool Comme(Trace autre) => Points.Length == autre.Points.Length && Taille == autre.Taille && (Taille != "" || Nom == autre.Nom);
+            public bool Comme(Trace autre) => Points.Length == autre.Points.Length && Taille == autre.Taille && (Taille != "" || Nom == autre.Nom || Appareil && MemesCotes(autre));
             public bool Ici(Trace autre) => Points.Length == autre.Points.Length && Ecart(autre) <= Pareil && (Points[Points.Length - 1] - autre.Points[Points.Length - 1]).Norme <= Pareil;
             public double Ecart(Trace autre) => (Points[0] - autre.Points[0]).Norme;
             /// <summary>Même longueur et même direction : l'un est l'autre, déplacé d'un bloc.</summary>
@@ -151,8 +170,9 @@ namespace SyntheseTrous
             {
                 var connus = deplacements.Where(d => (d.Ou - c.Points[0]).Norme <= Voisinage).Select(d => d.Ecart).ToList();
                 bool Suit(P o, P q, bool surPlace) => surPlace && (o - q).Norme <= Pareil || connus.Any(e => (o + e - q).Norme <= Pareil);
-                var trouves = Preferer(parCategorie[c.Objet.Categorie].Where(o => (o.Libre || o.Droit) && o.Comme(c)
-                    && (c.Droit ? o.MemeDirection(c) && (Suit(o.Points[0], c.Points[0], true) || Suit(o.Points[1], c.Points[1], true)) : Suit(o.Points[0], c.Points[0], false))).ToList(), c);
+                var trouves = Preferer(parCategorie[c.Objet.Categorie].Where(o => (o.Libre || o.Droit) && o.Points.Length == c.Points.Length
+                    && (c.Droit ? o.MemeDirection(c) && (Suit(o.Points[0], c.Points[0], true) || Suit(o.Points[1], c.Points[1], true)) && o.Comme(c)
+                                : Suit(o.Points[0], c.Points[0], false) && o.Comme(c) || o.VolumeSuit(c, default) || connus.Any(e => o.VolumeSuit(c, e)))).ToList(), c);
                 if (trouves.Count != 1) return false;
                 if (trouves[0].Libre) Lier(trouves[0], c, true); // sinon, un tube coupé en deux : l'original est déjà remplacé par l'autre morceau
                 return true;

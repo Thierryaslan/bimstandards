@@ -45,6 +45,9 @@ Relancer « Afficher les clashs » remplace les repères. Ils ne comptent jamais
 Un réseau déplacé dans la maquette ouverte est encore à son ancienne place dans le lien. Le plugin relie donc chaque copie à son original,
 d'après la taille, la longueur, le système et la position des extrémités, et ne compte plus l'original. Revit n'en garde aucune trace, et
 il change parfois le nom des familles en collant (« Coude » devient « Coude1 ») : le nom ne sert donc que pour un appareil sans taille.
+Depuis la version 1.3.2, un appareil (radiateur, ventilo-convecteur) est aussi reconnu si sa famille a changé de nom : par son nom sans le
+préfixe du lot (« CVC_Radiateur » et « 1301_GCL_Radiateur »), ou par son volume. Il faut qu'il ait bougé comme les tuyaux ou les gaines copiés avec
+lui. Copié seul, il est signalé, et son original reste contrôlé.
 
 | Cas | Ce que fait le plugin |
 |---|---|

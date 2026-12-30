@@ -385,7 +385,9 @@ Verifier("un fichier qui n'est pas un classeur est refusé", Refus(pasExcel), "C
     Document Lot(string titre, params Element[] objets) => new() { Title = titre, Elements = [new Level { Id = new(1), Name = "RDC", ProjectElevation = 0 },
         new ElementType { Id = new(21), FamilyName = "Gaine rectangulaire", Name = "Acier galva" }, new ElementType { Id = new(22), FamilyName = "Canalisation", Name = "PVC" },
         new MEPSystemType { Id = new(51), Name = "Aller" }, new MEPSystemType { Id = new(52), Name = "Retour" },
-        new ElementType { Id = new(28), FamilyName = "Isolation", Name = "19 mm" }, new ElementType { Id = new(29), FamilyName = "Coude", Name = "90" }, new ElementType { Id = new(30), FamilyName = "CVC_Coude embouti1", Name = "Standard" }, .. objets] };
+        new ElementType { Id = new(28), FamilyName = "Isolation", Name = "19 mm" }, new ElementType { Id = new(29), FamilyName = "Coude", Name = "90" }, new ElementType { Id = new(30), FamilyName = "CVC_Coude embouti1", Name = "Standard" },
+        new ElementType { Id = new(33), FamilyName = "CVC_Radiateur Eau", Name = "Type 22 - 350*800" }, new ElementType { Id = new(34), FamilyName = "1301_GCL_Radiateur Eau", Name = "Type 22 - 350*800" },
+        new ElementType { Id = new(35), FamilyName = "Convecteur", Name = "Standard" }, .. objets] };
     // Un tube ou une gaine carrée, d'un bout à l'autre, parallèle à un axe.
     T Droit<T>(T e, long id, bool gaine, double x, double y, double z, double x2, double y2, double z2, double cote) where T : Element
     {
@@ -476,6 +478,27 @@ Verifier("un fichier qui n'est pas un classeur est refusé", Refus(pasExcel), "C
     var allongee = Partiel([gaines[1]], [tubes[1]], [Tube(3051, 2.13, 4.2, 2.5, 7.6), Gaine(3099, 30, 2.5)]).Resultat;
     Verifier("copie changée des deux côtés : signalée", Paires(allongee), "CVC vs PLB:1002/2002?3051 CVC vs PLB:1002/3051 (0 0 1)");
     Verifier("copies sans original", string.Join(" ", allongee.SansOriginal.Select(o => o.Element.Id.Value)), "3099");
+    // Un appareil n'a pas de taille dans Revit. Si sa famille a changé de nom, reste son nom sans le préfixe du lot, ou son volume.
+    Element Appareil(long id, double x, double y, double z, long type, double l = 0.2, double recul = 0)
+    {
+        var e = new FamilyInstance { Location = new LocationPoint(Pt3(x + recul, y, z)) }; // « recul » : la famille n'est pas posée par le même point
+        Placer(e, id, BuiltInCategory.OST_MechanicalEquipment, "Equipement de génie climatique", (int)type, Pave(x - l / 2, y - 0.1, z - 0.1, l, 0.2, 0.2));
+        return e;
+    }
+    Element[] chauffage = [gaines[1], Appareil(1060, 2, 5.3, 2.5, 33)];
+    string Copie(params Element[] faites) => Paires(Partiel(chauffage, [tubes[1]], [.. faites, Tube(3099, 3.5, 30, 2.5, 31)]).Resultat);
+    Verifier("appareil de même nom, déplacé avec sa gaine", Copie(Gaine(3002, 6, 2.1), Appareil(3060, 2, 5.3, 2.1, 33)), " (2 2 0)");
+    Verifier("appareil renommé, déplacé avec sa gaine", Copie(Gaine(3002, 6, 2.1), Appareil(3060, 2, 5.3, 2.1, 34, l: 0.24)), " (2 2 0)");
+    Verifier("appareil d'un tout autre nom, même volume", Copie(Gaine(3002, 6, 2.1), Appareil(3060, 2, 5.3, 2.1, 35)), " (2 2 0)");
+    Verifier("appareil renommé, posé par un autre point", Copie(Gaine(3002, 6, 2.1), Appareil(3060, 2, 5.3, 2.1, 34, recul: 0.3)), " (2 2 0)");
+    Verifier("appareil renommé seul : signalé", Copie(Appareil(3060, 2, 5.3, 2.1, 34)), "CVC vs PLB:1002/2002 CVC vs PLB:1060/2002?3060 (0 0 1)");
+    Verifier("appareil d'un tout autre nom, seul : signalé", Copie(Appareil(3060, 2, 5.3, 2.1, 35)), "CVC vs PLB:1002/2002 CVC vs PLB:1060/2002?3060 (0 0 1)");
+    Verifier("appareil renommé, pas déplacé comme sa gaine : signalé", Copie(Gaine(3002, 6, 2.1), Appareil(3060, 2, 5.3, 1.9, 34)), "CVC vs PLB:1060/2002?3060 (1 1 1)");
+    Verifier("un autre appareil au même endroit : pas la copie", Copie(Gaine(3002, 6, 2.1), Appareil(3060, 2, 5.3, 2.1, 35, l: 0.24)), "CVC vs PLB:1060/2002 (1 1 0)");
+    Verifier("deux appareils pareils, un seul copié", Paires(Partiel([.. chauffage, Appareil(1061, 2, 5.6, 2.5, 33)], [tubes[1]], [Gaine(3002, 6, 2.1), Appareil(3060, 2, 5.3, 2.1, 34), Tube(3099, 3.5, 30, 2.5, 31)]).Resultat), "CVC vs PLB:1061/2002 (2 2 0)");
+    Verifier("appareil renommé, posé par un autre point, pas déplacé", Copie(Gaine(3002, 6, 2.1), Appareil(3060, 2, 5.3, 2.5, 34, recul: 0.3)), "CVC vs PLB:3060/2002 (2 2 0)");
+    var tourne = Partiel(chauffage, [tubes[1]], [Gaine(3002, 6, 2.1), Appareil(3060, 2, 5.3, 2.1, 35), Tube(3099, 3.5, 30, 2.5, 31)]).Resultat;
+    Verifier("l'écart d'un appareil renommé est dans le rapport", string.Join(" ", tourne.Liens.Select(l => $"{l.Original.Element.Id.Value}>{l.Original.Copie!.Element.Id.Value}:{l.Ecart * 1000:0}").OrderBy(x => x, StringComparer.Ordinal)), "1002>3002:400 1060>3060:400");
     // Le calorifuge suit son tuyau, sauf si la copie n'en a pas.
     Element[] isole = [Tube(2009, 2, 5, 2.5, 7), Isolant(2010, 2009, 2, 5, 2.5, 7)];
     Verifier("calorifuge copié avec son tuyau", Paires(Partiel([gaines[1]], isole, [Tube(3019, 2, 5, 2.0, 7), Isolant(3020, 3019, 2, 5, 2.0, 7), Gaine(3099, 30, 2.5)]).Resultat), " (2 2 0)");
