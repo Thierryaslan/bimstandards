@@ -58,7 +58,15 @@ Les rapports contiennent des données de projet. Ne les ajoute pas à un dépôt
 
 - **Sujet** : entre deux réseaux, un sujet est un endroit : le même chemin de câbles qui touche deux gaines à 10 m d'écart
   donne deux sujets. Un réseau qui touche 12 poutres est un seul arbitrage. Un réseau qui traverse 3 murs donne 3 réservations.
-  Une gaine, son coude et son calorifuge au même endroit de la même poutre forment un seul sujet.
+  Une gaine, son coude et son calorifuge au même endroit de la même poutre forment un seul sujet. Un voile et son
+  doublage traversés au même endroit donnent une seule réservation.
+- **Contact ou traversée** : un réseau à peine enfoncé dans un mur ou une dalle part « À arbitrer », car un trou ne règle
+  rien : il frôle la paroi, ou s'arrête dedans. C'est une déduction d'après l'enfoncement. Dis-le à la personne.
+- **Volumes de pièces** : les pièces Revit sont des volumes, pas des objets. Leurs clashs sont ignorés et restent au Détail.
+  S'il y en a beaucoup et presque aucun avec une cloison ou un plafond, demande si le jeu architecture contient bien ces
+  éléments : un test sur un jeu incomplet rassure à tort.
+- **Même ID, plusieurs exemplaires** : des prises ou luminaires partagent parfois un ID dans le rapport. Le suivi les
+  distingue par leur position. Donne le repère et les coordonnées, car l'ID ne suffit pas à les trouver.
 - **À ignorer** : regroupé sur une ligne par motif, lots et niveau. Tout reste visible dans l'onglet Détail.
 - **États dans la liste** : Nouveau, Toujours là, Reclassé (même conflit, autre tri proposé), Revenu (il était sorti).
 - **États de sortie** : Résolu (Navisworks le confirme), Absent du rapport, Fusionné dans un autre sujet, Non recontrôlé

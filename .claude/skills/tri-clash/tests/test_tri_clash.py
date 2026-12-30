@@ -255,7 +255,8 @@ def seuil(tmp_path, valeur, avant_traversees):
     if avant_traversees:
         texte = SOUPLES.replace("enfoncement_sous_mm = 6", f"enfoncement_sous_mm = {valeur}")
     else:
-        texte = activer(SOUPLES, "Sous le seuil").replace("enfoncement_sous_mm = 20", f"enfoncement_sous_mm = {valeur}")
+        texte = activer(SOUPLES, "Sous le seuil").replace('(20 mm)"\ntri = "À ignorer"\nenfoncement_sous_mm = 20',
+                                                              f'({valeur} mm)"\ntri = "À ignorer"\nenfoncement_sous_mm = {valeur}')
     (tmp_path / "projet.toml").write_text(texte, encoding="utf-8")
     return tmp_path / "projet.toml"
 
@@ -312,7 +313,7 @@ GAUCHE, DROITE = "lcop_selection_set_tree/X/MAQ CVC", "lcop_selection_set_tree/X
 
 def rapport_minimal(droite=DROITE):
     lignes = [ligne("clashgroup", 1, objet(11, "Acier inoxydable", "RDC"), objet(21, "Chemin de câbles avec raccords", "N0")),
-              ligne("clashgroup", 2, objet(12, "AR", "RDC"), objet(22, "DER_CFO_ECL_DALLE", "N0")),
+              ligne("clashgroup", 2, objet(12, "AR", "RDC"), objet(22, "PRJ_CFO_DALLE", "N0")),
               ligne("clashresult", 3, objet(12, "AR", "RDC"), objet(23, "PVC", "BIM_N0")),
               ligne("clashresult", 4, objet(13, "AS", "RDC"), objet(24, "Isolation - Laine", "BIM_N0"))]
     return ex.xml_rapport([ex.xml_test("CVC vs PLB ELE", lignes, gauche=GAUCHE, droite=droite)])
@@ -476,3 +477,75 @@ def test_nom_du_sujet_independant_de_l_ordre_du_rapport(tmp_path):
     l = [clash_revit(1, 0, gaine(1), chemin_cables(2), -0.01), clash_revit(2, 0.2, coude, chemin_cables(2), -0.04)]
     titres = {analyser_revit(tmp_path, *ordre)[0][0].titre for ordre in (l, l[::-1])}
     assert titres == {"Coude (AR) + 1 autre / Chemin de câbles avec raccords"}
+
+
+# --- réseaux contre structure et architecture
+
+def mur(i, nom="Voile 20"):
+    return objet_revit(i, "PRJ_STR_A", "N0", "Murs", "Mur de base", nom, "Mur de base", "Béton")
+
+
+def isolant(i, quoi="gaines"):
+    return objet_revit(i, "PRJ_7010_RDC", "RDC", f"Isolations des {quoi}", f"Isolation des {quoi}", "Calo", f"Isolation des {quoi}", "Laine")
+
+
+def prise(i=5):
+    return objet_revit(i, "PRJ_7020_A", "N0", "Installations électriques", "Prise", "2P+T", "Prise", "Blanc")
+
+
+def test_volume_de_piece_ignore_mais_visible(tmp_path):
+    piece = objet_revit(8, "PRJ_ARC_A", "RDC", "Pièces", "Salle 12", "Solide")
+    sujets, _, alertes = analyser_revit(tmp_path, clash_revit(1, 0, gaine(1), piece, -0.6), clash_revit(2, 90, gaine(2), mur(9), -0.3))
+    assert {(s.tri, s.raison) for s in sujets} == {(t.IGNORER, "Volume de pièce Revit, pas un objet"),
+                                                  (t.RESERVATION, "Réseau qui traverse un mur, un sol ou un toit")}
+    assert alertes == []
+
+
+@pytest.mark.parametrize("objet_, mm, tri", [
+    (gaine(1), 39, t.ARBITRER), (gaine(1), 41, t.RESERVATION), (prise(), 60, t.ARBITRER), (isolant(1), 12, t.ARBITRER)])
+def test_simple_contact_avec_un_mur_n_est_pas_une_reservation(tmp_path, objet_, mm, tri):
+    sujets, *_ = analyser_revit(tmp_path, clash_revit(1, 0, objet_, mur(9), -mm / 1000))
+    assert [s.tri for s in sujets] == [tri]
+
+
+@pytest.mark.parametrize("d_gaine, tri", [(-0.02, t.ARBITRER), (-0.2, t.RESERVATION)])
+def test_l_isolant_suit_sa_gaine(tmp_path, d_gaine, tri):
+    clashs = [clash_revit(1, 0, isolant(2), mur(9), d_gaine - 0.025), clash_revit(2, 0.8, gaine(1), mur(9), d_gaine)]
+    sujets, *_ = analyser_revit(tmp_path, *clashs)
+    assert [(s.tri, len(s.clashs)) for s in sujets] == [(tri, 2)]
+    # Un tuyau tout proche n'est pas la gaine de cet isolant.
+    tube = objet_revit(3, "PRJ_7010_RDC", "RDC", "Canalisation", "Canalisation", "Acier", "Canalisation", "Acier")
+    sujets, *_ = analyser_revit(tmp_path, clash_revit(1, 0, isolant(2), mur(9), -0.013), clash_revit(2, 0.7, tube, mur(9), -0.06))
+    assert sorted(s.tri for s in sujets) == sorted([t.ARBITRER, t.RESERVATION])
+
+
+def test_un_trou_dans_un_voile_et_son_doublage_fait_une_reservation(tmp_path):
+    doublage = objet_revit(7, "PRJ_ARC_A", "RDC", "Murs", "Mur de base", "Doublage", "Mur de base", "Plâtre")
+    sujets, *_ = analyser_revit(tmp_path, clash_revit(1, 0, gaine(1), mur(9), -0.2), clash_revit(2, 0.2, gaine(1), doublage, -0.2))
+    assert [(s.tri, sorted(s.lots)) for s in sujets] == [(t.RESERVATION, ["ARC", "CVC", "STR"])]
+
+
+def test_appareils_de_meme_id_suivis_par_leur_position(tmp_path):
+    def rapport(nom, *x):
+        # Nouveaux GUID à chaque rapport : seule la position distingue les exemplaires.
+        clashs = [clash_revit(i, v, prise(), mur(9), -0.01).replace('guid="', f'guid="{nom}') for i, v in enumerate(x)]
+        (tmp_path / nom).write_text(ex.xml_rapport([ex.xml_test("T", clashs, gauche=GAUCHE, droite=DROITE)]), encoding="utf-8")
+        return tmp_path / nom
+    regles = t.tomllib.loads(CODES)
+    lancer(tmp_path, rapport("a.xml", 0, 20, 40).read_text(encoding="utf-8"), "a")
+    excel = tmp_path / "a" / "suivi-clash.xlsx"
+    numeros = {l["N°"]: l["X (m)"] for l in lire(excel, "Détail")}
+    assert sorted(numeros.values()) == [0, 20, 40]
+    sujets, bilan, alertes = t.analyser(rapport("b.xml", 40, 0, 60), regles, excel)
+    assert {(s.clashs[0].point[0], s.etat) for s in sujets} == {(0, t.PERSISTANT), (40, t.PERSISTANT), (60, t.NOUVEAU)}
+    assert all(numeros.get(s.numero) == s.clashs[0].point[0] for s in sujets if s.etat == t.PERSISTANT)
+    assert [numeros[a.numero] for a in bilan.sortis] == [20]
+    assert [a for a in alertes if "même ID" in a and "Prise" in a]
+
+
+def test_jeu_sans_aucun_clash_signale(tmp_path):
+    tests = [ex.xml_test("A", [clash_revit(1, 0, gaine(1), mur(9), -0.2)], gauche="x/MAQ CVC", droite="x/MAQ STR"),
+             ex.xml_test("B", [], gauche="x/MAQ CVC", droite="x/MAQ ARC")]
+    (tmp_path / "r.xml").write_text(ex.xml_rapport(tests), encoding="utf-8")
+    alertes = t.analyser(tmp_path / "r.xml", t.tomllib.loads(CODES))[2]
+    assert len(alertes) == 1 and "MAQ ARC" in alertes[0] and "MAQ CVC" not in alertes[0]

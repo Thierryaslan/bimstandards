@@ -35,14 +35,15 @@ gaine = ["CVC"]
 # Règles lues dans l'ordre : la première qui correspond s'applique.
 # Si aucune ne correspond, le clash est classé "À arbitrer" : rien n'est écarté par défaut.
 #
-# entre              : les deux familles d'éléments en conflit (l'ordre ne compte pas)
+# entre              : les deux familles d'éléments en conflit (l'ordre ne compte pas). Une liste veut dire « ou ».
 #                      reseau (= gaine, canalisation, cable, calorifuge, equipement ou réseau de nature inconnue),
 #                      porteur (poutre, poteau, fondation), paroi (mur, sol, toit), cloison, plafond,
-#                      second_oeuvre (porte, fenêtre, escalier, garde-corps, mobilier), autre
+#                      second_oeuvre (porte, fenêtre, escalier, garde-corps, mobilier), piece (volume de pièce ou d'espace), autre, tout
 # enfoncement_sous_mm : seulement si l'enfoncement est strictement inférieur à cette valeur (tests "dur")
 #                      ATTENTION : pour une traversée, l'enfoncement vaut à peu près le diamètre du réseau.
 #                      Un tube DN32 dans une dalle donne 32 mm, et il lui faut quand même un trou.
 #                      Un seuil de projet (« on ignore sous 40 mm ») se place donc APRÈS les traversées.
+# isolant_seul       : true = seulement un isolant dont ni le tuyau ni la gaine ne touche la même paroi à moins d'un mètre
 # mots / sauf_mots   : seulement si un de ces mots est présent / absent dans le nom des éléments
 # test               : seulement si le nom du test Navisworks contient ce texte
 
@@ -58,6 +59,37 @@ enfoncement_sous_mm = 1
 # tri = "À ignorer"
 # entre = ["calorifuge", "cloison"]
 # sauf_mots = ["CF", "EI", "REI", "coupe-feu", "coupe feu"]
+
+[[regles]]
+nom = "Volume de pièce Revit, pas un objet"
+tri = "À ignorer"
+entre = ["piece", "tout"]
+
+# Trois cas où il n'y a pas de vraie traversée : percer ne règle rien, il faut regarder.
+[[regles]]
+nom = "Touche la paroi sans la traverser, ou s'arrête dedans"
+tri = "À arbitrer"
+entre = [["gaine", "cable"], "paroi"]
+enfoncement_sous_mm = 40
+
+[[regles]]
+nom = "Touche la paroi sans la traverser, ou s'arrête dedans"
+tri = "À arbitrer"
+entre = ["canalisation", "paroi"]
+enfoncement_sous_mm = 20
+
+[[regles]]
+nom = "Isolant qui touche la paroi, mais pas son tuyau ni sa gaine"
+tri = "À arbitrer"
+entre = ["calorifuge", "paroi"]
+isolant_seul = true
+enfoncement_sous_mm = 40
+
+[[regles]]
+nom = "Appareil encastré dans la paroi ou posé contre"
+tri = "À arbitrer"
+entre = ["equipement", ["paroi", "cloison"]]
+enfoncement_sous_mm = 100
 
 [[regles]]
 nom = "Réseau qui traverse un mur, un sol ou un toit"

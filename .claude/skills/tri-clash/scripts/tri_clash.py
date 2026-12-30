@@ -33,7 +33,9 @@ REGLES_PAR_DEFAUT = Path(__file__).resolve().parent.parent / "regles.toml"
 
 METRES = {"m": 1.0, "cm": 0.01, "mm": 0.001, "ft": 0.3048, "in": 0.0254, "km": 1000.0, "yd": 0.9144}
 RESEAUX = {"gaine", "canalisation", "cable", "calorifuge", "equipement", "reseau"}  # reseau : nature exacte inconnue
-FAMILLES = RESEAUX | {"porteur", "paroi", "cloison", "plafond", "second_oeuvre", "autre"}
+FAMILLES = RESEAUX | {"porteur", "paroi", "cloison", "plafond", "second_oeuvre", "piece", "autre"}
+# Le même appareil peut porter un seul ID pour tous ses exemplaires : au-delà de cette distance, ce n'est pas le même.
+PORTEE_EXEMPLAIRE_M = 2
 # Une maquette Revit liée apparaît sous la forme « PRJ_CVC.rvt : 53 : emplacement <Non partagé> ».
 FICHIER = re.compile(r"^(.*\.(?:nwc|nwd|nwf|rvt|ifc|dwg|dgn))(?: : .*)?$", re.IGNORECASE)
 NOMS_VIDES = {"file", "fichier", "solid", "solide", "standard", "par defaut", "default", ""}
@@ -62,7 +64,8 @@ CATEGORIES = {
     "second_oeuvre": ["portes", "fenetres", "escaliers", "garde-corps", "panneaux de murs-rideaux",
                       "meneaux de murs-rideaux", "mobilier", "meubles de rangement", "doors", "windows", "stairs",
                       "railings", "curtain panels", "curtain wall mullions", "furniture", "casework"],
-    "autre": ["modeles generiques", "generic models"],  # nature à vérifier, mais le nom Revit reste lisible
+    "piece": ["pieces", "espaces", "rooms", "spaces"],  # volumes de calcul, pas des objets à construire
+    "autre": ["modeles generiques", "equipements specialises", "generic models", "specialty equipment"],  # nature à vérifier, mais le nom Revit reste lisible
 }
 
 # Repli quand la catégorie exacte est absente (IFC, DWG...). L'ordre compte.
@@ -129,6 +132,7 @@ class Clash:
     b: Element
     tri: str = ARBITRER
     raison: str = ""
+    hote: "Clash | None" = field(default=None, repr=False)  # pour un isolant : le clash de sa gaine ou de son tuyau
 
     @property
     def cle(self):
@@ -406,6 +410,23 @@ def lire_rapport(chemin, regles):
         alertes.append(f"{len(sans_fichier)} élément(s) de lot incertain ({', '.join(sorted({e.lot for e in hesitants}))}) : "
                        + ", ".join(list(sans_fichier.values())[:8]) + ("…" if len(sans_fichier) > 8 else "")
                        + ". Le chemin de l'élément dans l'export donnerait le lot.")
+    exemplaires = defaultdict(list)
+    for c in clashs:
+        for e in (c.a, c.b):
+            if e.famille == "equipement" and e.id and c.point:
+                exemplaires[e.cle, e.nom].append(c.point)
+    partages = [nom for (_, nom), points in exemplaires.items() if any(math.dist(points[0], p) > 5 for p in points)]
+    if partages:
+        alertes.append(f"{len(partages)} appareil(s) ont le même ID pour plusieurs exemplaires ({', '.join(sorted(set(partages))[:5])}"
+                       f"{'…' if len(set(partages)) > 5 else ''}) : « Sélectionner par ID » ne dira pas lequel. Sers-toi du "
+                       "repère et des coordonnées de l'onglet Détail.")
+    # Un jeu vide donne 0 clash, comme si tout allait bien.
+    jeux = {t: {n.strip() for loc in t.iter("locator") for n in (loc.text or "").split(";") if n.strip()} for t in tests}
+    vus = set().union(*(j for t, j in jeux.items() if t.find(".//clashobjects") is not None))
+    muets = sorted({n.rsplit("/", 1)[-1] for j in jeux.values() for n in j - vus}) if vus else []
+    if muets:
+        alertes.append(f"Aucun clash dans aucun test pour : {', '.join(muets)}. Vérifie dans Navisworks que ce jeu contient bien "
+                       "des éléments.")
     autres = Counter(e.nom for e in elements if e.famille == "autre")
     if autres:
         alertes.append(f"{sum(autres.values())} élément(s) de nature non reconnue, dont : "
@@ -426,7 +447,7 @@ def charger_regles(chemin):
     for endroit, noms in cites.items():
         if set(noms) - declares:
             raise SystemExit(f"Règles, {endroit} : lot absent de [lots] : {', '.join(sorted(set(noms) - declares))}.")
-    connues = {"nom", "tri", "entre", "enfoncement_sous_mm", "mots", "sauf_mots", "test"}
+    connues = {"nom", "tri", "entre", "enfoncement_sous_mm", "isolant_seul", "mots", "sauf_mots", "test"}
     inconnues = set(regles) - {"reglages", "lots", "niveaux", "familles", "regles"}
     if inconnues:
         raise SystemExit(f"Règles : partie inconnue {', '.join(sorted(inconnues))}.")
@@ -437,19 +458,26 @@ def charger_regles(chemin):
         if set(r) - connues:
             raise SystemExit(f"Règle « {nom} » : champ inconnu {', '.join(sorted(set(r) - connues))}.")
         entre = r.get("entre")
-        if entre is not None and (len(entre) != 2 or set(entre) - FAMILLES - {"reseau"}):
-            raise SystemExit(f"Règle « {nom} » : entre doit citer deux familles parmi reseau, "
+        if entre is not None and (len(entre) != 2 or {f for cote in entre for f in _liste(cote)} - FAMILLES - {"tout"}):
+            raise SystemExit(f"Règle « {nom} » : entre doit citer deux familles parmi tout, "
                              + ", ".join(sorted(FAMILLES)) + ".")
         if not set(r) - {"nom", "tri"} and r["tri"] == IGNORER:
             raise SystemExit(f"Règle « {nom} » : sans condition, elle écarterait tous les clashs.")
     return regles
 
 
-def _est(element, famille):
-    return element.famille in RESEAUX if famille == "reseau" else element.famille == famille
+def _liste(valeur):
+    return [valeur] if isinstance(valeur, str) else valeur
 
 
-def correspond(regle, c):
+def _est(element, familles):
+    return any(f == "tout" or element.famille == f or (f == "reseau" and element.famille in RESEAUX)
+               for f in _liste(familles))
+
+
+def correspond(regle, c, isolant_seul=False):
+    if regle.get("isolant_seul") and not isolant_seul:
+        return False
     if "entre" in regle:
         f, g = regle["entre"]
         if not ((_est(c.a, f) and _est(c.b, g)) or (_est(c.a, g) and _est(c.b, f))):
@@ -469,12 +497,37 @@ def correspond(regle, c):
 
 
 def trier(clashs, regles):
+    contacts = defaultdict(list)
+    frequence = Counter(e.cle for c in clashs for e in (c.a, c.b))
     for c in clashs:
+        orienter(c, frequence)
+
+    def seul(c):
+        """Un isolant dont ni le tuyau ni la gaine ne touche la même paroi, à moins d'un mètre."""
+        x, y = orienter(c)
+        if x.famille != "calorifuge" or not c.point:
+            return False
+        dedans = "gaine" if re.search(r"\bgaine|\bduct", categorie(" / ".join([x.nom, *x.chemin]))) else "canalisation"
+        voisins = [(math.dist(c.point, h.point), i, h) for i, h in enumerate(contacts[x.lot, y.cle])
+                   if orienter(h)[0].famille == dedans]
+        ecart, _, c.hote = min(voisins, default=(math.inf, 0, None))
+        if ecart > 1:
+            c.hote = None
+        return c.hote is None
+
+    # Les isolants en dernier : leur tri dépend de celui du réseau qu'ils entourent.
+    for c in sorted(clashs, key=lambda c: "calorifuge" in (c.a.famille, c.b.famille)):
         if c.statut == "approved":
             c.tri, c.raison = IGNORER, "Déjà approuvé dans Navisworks"
             continue
-        regle = next((r for r in regles.get("regles", []) if correspond(r, c)), None)
+        isole = seul(c)
+        regle = next((r for r in regles.get("regles", []) if correspond(r, c, isole)), None)
         c.tri, c.raison = (regle["tri"], regle["nom"]) if regle else (ARBITRER, "Aucune règle ne correspond")
+        if c.tri == RESERVATION and c.hote and c.hote.tri == ARBITRER:  # sa gaine touche la paroi sans la traverser
+            c.tri, c.raison = c.hote.tri, c.hote.raison
+        x, y = orienter(c)
+        if c.point and x.famille != "calorifuge":
+            contacts[x.lot, y.cle].append(c)
 
 
 def traversees_ecartees(clashs, regles):
@@ -524,8 +577,10 @@ def regrouper(clashs, reglages):
         entre_reseaux = x.famille in RESEAUX and y.famille in RESEAUX
         if c.tri == IGNORER:  # une ligne par motif, lots et niveau
             cle = (c.tri, c.raison, x.lot, y.lot, c.niveau)
-        elif c.tri == RESERVATION:  # un réseau qui traverse 3 murs = 3 réservations
+        elif c.tri == RESERVATION and not c.point:  # un réseau qui traverse 3 murs = 3 réservations
             cle = (c.tri, x.cle, y.cle)
+        elif c.tri == RESERVATION or x.famille == "equipement" and c.point:  # une réservation, un appareil = un endroit
+            cle = (i,)
         elif entre_reseaux and c.point:  # entre réseaux, un sujet = un endroit : voir plus bas
             cle = (i,)
         else:  # un réseau qui touche 12 poutres = 1 arbitrage
@@ -541,6 +596,15 @@ def regrouper(clashs, reglages):
         else:
             # Une gaine, son coude et son calorifuge au même endroit de la même poutre : même sujet.
             voisinages[(c.tri, x.lot, y.cle), proche].append(i)
+            if c.tri == RESERVATION:  # un voile et son doublage, ou un voile dessiné par deux lots : un seul trou
+                voisinages[(c.tri, x.cle), proche].append(i)
+            elif x.famille == "equipement":
+                voisinages[(c.tri, x.cle, y.lot), croisement].append(i)
+
+    rangs = {id(c): i for i, c in enumerate(clashs)}
+    for i, c in enumerate(clashs):
+        if c.hote and c.hote.tri == c.tri != IGNORER:
+            parent[racine(i)] = racine(rangs[id(c.hote)])
 
     for (_, distance), indices in voisinages.items():
         indices.sort(key=lambda i: clashs[i].point[0])
@@ -569,16 +633,16 @@ class Ancien:
     """Un sujet de la fois précédente."""
     numero: str
     ligne: dict
-    traces: set = field(default_factory=set)  # (test, clé, guid) de chacun de ses clashs
+    traces: set = field(default_factory=set)  # (test, clé, guid, point) de chacun de ses clashs
     sorti: bool = False
 
     @property
     def tests(self):
-        return {test for test, _, _ in self.traces}
+        return {test for test, *_ in self.traces}
 
     @property
     def reperes(self):
-        return {x for _, cle, guid in self.traces for x in (cle, guid) if x}
+        return {x for _, cle, guid, _ in self.traces for x in (cle, guid) if x}
 
 
 @dataclass
@@ -591,7 +655,7 @@ class Bilan:
 
 
 def anciens_depuis_sujets(sujets):
-    return [Ancien(s.numero, ligne_sujet(s), {(c.test, c.cle, c.guid) for c in s.clashs}) for s in sujets]
+    return [Ancien(s.numero, ligne_sujet(s), {(c.test, c.cle, c.guid, c.point) for c in s.clashs}) for s in sujets]
 
 
 def lire_suivi(chemin):
@@ -611,7 +675,9 @@ def lire_suivi(chemin):
                for onglet in ("Sortis", "Non recontrôlés", "Sujets") for l in lignes(onglet) if l.get("N°")}
     for l in lignes("Détail") + lignes("Mémoire"):
         if l.get("N°") in anciens:
-            anciens[l["N°"]].traces.add((l.get("Test") or "", l.get("Clé") or "", l.get("GUID") or ""))
+            point = tuple(l.get(k) for k in ("X (m)", "Y (m)", "Z (m)"))
+            anciens[l["N°"]].traces.add((l.get("Test") or "", l.get("Clé") or "", l.get("GUID") or "",
+                                         None if None in point else point))
     return list(anciens.values())
 
 
@@ -626,19 +692,36 @@ def comparer(sujets, anciens, tests, resolus=frozenset()):
     tests : noms des tests du nouveau rapport. resolus : clés et GUID des clashs que Navisworks dit résolus.
     """
     bilan = Bilan()
-    # Un sujet encore actif l'emporte sur un sujet sorti qui aurait porté le même clash.
-    connus = {r: a for a in sorted(anciens, key=lambda a: not a.sorti) for r in a.reperes}
+    par_cle, par_guid, par_paire = defaultdict(list), defaultdict(list), defaultdict(list)
     # Un test renommé ou découpé (« CVC vs PLB ELE » devient « CVC vs PLB » et « CVC vs ELE ») garde son suivi :
     # si l'ancien test n'est plus dans le rapport, la même paire d'éléments suffit à reconnaître le clash.
     paire = lambda test, cle: cle.removeprefix(f"{test} | ") if cle else ""
-    renommes = {paire(test, cle): a for a in sorted(anciens, key=lambda a: not a.sorti)
-                for test, cle, _ in a.traces if cle and test not in tests}
+    for a in anciens:
+        for test, cle, guid, point in a.traces:
+            piste = (a, guid, point)
+            if cle:
+                par_cle[cle].append(piste)
+            if guid:
+                par_guid[guid].append(piste)
+            if cle and test not in tests:
+                par_paire[paire(test, cle)].append(piste)
+    exemplaires = Counter(c.cle for s in sujets for c in s.clashs)
+
+    def retrouver(c):
+        pistes = (c.cle and par_cle.get(c.cle)) or par_guid.get(c.guid) or par_paire.get(paire(c.test, c.cle)) or []
+        ecart_m = lambda p: math.dist(c.point, p[2]) if c.point and p[2] else 0
+        if c.cle and (exemplaires[c.cle] > 1 or len(pistes) > 1):
+            # Plusieurs exemplaires sous le même ID : le GUID, sinon l'endroit, dit duquel on parle.
+            pistes = [p for p in pistes if c.guid and p[1] == c.guid] or [p for p in pistes if ecart_m(p) <= PORTEE_EXEMPLAIRE_M]
+        # Un sujet encore actif l'emporte sur un sujet sorti qui aurait porté le même clash.
+        return min(pistes, key=lambda p: (p[0].sorti, ecart_m(p)))[0] if pistes else None
+
     index = {a.numero: a for a in anciens}
     repris, destination, liens = set(), {}, []
     for s in sujets:
         votes, inedits = Counter(), 0
         for c in s.clashs:
-            a = connus.get(c.cle) or connus.get(c.guid) or renommes.get(paire(c.test, c.cle))
+            a = retrouver(c)
             if a:
                 votes[a.numero] += 1
             else:
@@ -864,9 +947,11 @@ def ecrire_excel(chemin, sujets, bilan, alertes, source):
                 "Clé", "GUID"]
     tableau("Détail", colonnes, detail, [8, 24, 12, 18, 12, 11, 14, 12, 10, 10, 10, 12, 34, 12, 14, 26, 12, 34, 12, 14, 26, 40, 38])
     # Onglet masqué : de quoi reconnaître un sujet sorti ou non recontrôlé s'il revient.
-    memoire = [{"N°": a.numero, "Test": test, "Clé": cle, "GUID": guid}
-               for a in bilan.sortis + bilan.historique + bilan.non_controles for test, cle, guid in sorted(a.traces)]
-    tableau("Mémoire", ["N°", "Test", "Clé", "GUID"], memoire, [8, 24, 40, 38]).sheet_state = "hidden"
+    memoire = [{"N°": a.numero, "Test": test, "Clé": cle, "GUID": guid, **dict(zip(("X (m)", "Y (m)", "Z (m)"), point or ()))}
+               for a in bilan.sortis + bilan.historique + bilan.non_controles
+               for test, cle, guid, point in sorted(a.traces, key=str)]
+    tableau("Mémoire", ["N°", "Test", "Clé", "GUID", "X (m)", "Y (m)", "Z (m)"], memoire,
+            [8, 24, 40, 38, 10, 10, 10]).sheet_state = "hidden"
     classeur.save(chemin)
 
 
@@ -946,7 +1031,8 @@ def analyser(rapport, regles, precedent=None):
     clashs, tests, alertes = lire_rapport(rapport, regles)
     # Un clash marqué « résolu » dans Navisworks n'est plus à traiter.
     actifs = [c for c in clashs if c.statut != "resolved"]
-    resolus = {x for c in clashs if c.statut == "resolved" for x in (c.cle, c.guid) if x}
+    exemplaires = Counter(c.cle for c in clashs)
+    resolus = {x for c in clashs if c.statut == "resolved" for x in (exemplaires[c.cle] == 1 and c.cle, c.guid) if x}
     trier(actifs, regles)
     sujets = regrouper(actifs, regles.get("reglages", {}))
     anciens = []

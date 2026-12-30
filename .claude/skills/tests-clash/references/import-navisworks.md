@@ -26,6 +26,12 @@ Seule la version **Manage** a le Clash Detective. Les noms de menus peuvent vari
 Le nom ou le dossier du jeu ne correspond pas. Navisworks importe quand même le test, sans message. Corrige le chemin dans
 `tests-projet.toml`, supprime les tests vides dans Navisworks, puis réimporte.
 
+## Si un test affiche peu ou pas de clashs
+
+Clique sur chacun de ses deux jeux dans la fenêtre Jeux et regarde ce qui est sélectionné. Pour l'architecture, vérifie que
+les cloisons, les plafonds et les portes en font partie, et pas seulement les façades. Les **pièces** Revit n'ont rien à y
+faire : ce sont des volumes, que chaque réseau traverse. tri-clash les ignore, mais elles gonflent le nombre de clashs.
+
 ## Si un jeu manque
 
 Un jeu de recherche se met à jour tout seul quand une maquette change d'indice ; un jeu de sélection simple garde une liste
