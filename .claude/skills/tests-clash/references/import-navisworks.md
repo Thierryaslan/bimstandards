@@ -32,6 +32,13 @@ Clique sur chacun de ses deux jeux dans la fenêtre Jeux et regarde ce qui est s
 les cloisons, les plafonds et les portes en font partie, et pas seulement les façades. Les **pièces** Revit n'ont rien à y
 faire : ce sont des volumes, que chaque réseau traverse. tri-clash les ignore, mais elles gonflent le nombre de clashs.
 
+S'il manque des éléments ou des trous dans Navisworks alors qu'ils sont dans Revit :
+
+- un `.nwd` est une photo : il ne suit pas les maquettes. Repars du `.nwf`, ou recharge le bon indice ;
+- à l'ouverture d'un `.rvt`, Navisworks peut ne lire que ce qu'une vue 3D affiche. L'option est dans les lecteurs de
+  fichiers, page Revit. D'après l'aide d'Autodesk, il cherche une vue 3D dont le nom contient « Navis », sinon il prend la
+  première. Fais préparer par chaque lot une vue « Navisworks » sans rien de masqué ni zone de coupe.
+
 ## Si un jeu manque
 
 Un jeu de recherche se met à jour tout seul quand une maquette change d'indice ; un jeu de sélection simple garde une liste

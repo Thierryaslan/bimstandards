@@ -60,8 +60,11 @@ Les rapports contiennent des données de projet. Ne les ajoute pas à un dépôt
   donne deux sujets. Un réseau qui touche 12 poutres est un seul arbitrage. Un réseau qui traverse 3 murs donne 3 réservations.
   Une gaine, son coude et son calorifuge au même endroit de la même poutre forment un seul sujet. Un voile et son
   doublage traversés au même endroit donnent une seule réservation.
-- **Contact ou traversée** : un réseau à peine enfoncé dans un mur ou une dalle part « À arbitrer », car un trou ne règle
-  rien : il frôle la paroi, ou s'arrête dedans. C'est une déduction d'après l'enfoncement. Dis-le à la personne.
+- **Contact ou traversée** : un réseau à peine enfoncé dans un mur ou une dalle part « À arbitrer ». Il frôle la paroi,
+  s'arrête dedans, ou passe dans un trou trop petit ou décalé. C'est une déduction d'après l'enfoncement. Dis-le.
+- **Réservations déjà percées** : demande si elles le sont, et dans quel indice de la maquette structure. Un réseau qui
+  passe bien dans son trou ne donne aucun clash. Une « Réservation » veut donc dire trou manquant, ou trou absent de la
+  version chargée. Fais comparer un mur dans Revit et dans Navisworks avant de diffuser la liste.
 - **Volumes de pièces** : les pièces Revit sont des volumes, pas des objets. Leurs clashs sont ignorés et restent au Détail.
   S'il y en a beaucoup et presque aucun avec une cloison ou un plafond, demande si le jeu architecture contient bien ces
   éléments : un test sur un jeu incomplet rassure à tort.

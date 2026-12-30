@@ -65,21 +65,21 @@ nom = "Volume de pièce Revit, pas un objet"
 tri = "À ignorer"
 entre = ["piece", "tout"]
 
-# Trois cas où il n'y a pas de vraie traversée : percer ne règle rien, il faut regarder.
+# Trois cas où le réseau dépasse peu dans la paroi : un nouveau trou ne règle sans doute rien, il faut regarder.
 [[regles]]
-nom = "Touche la paroi sans la traverser, ou s'arrête dedans"
+nom = "Dépasse peu dans la paroi : trou trop petit ou décalé, contact, ou arrêt dedans"
 tri = "À arbitrer"
 entre = [["gaine", "cable"], "paroi"]
 enfoncement_sous_mm = 40
 
 [[regles]]
-nom = "Touche la paroi sans la traverser, ou s'arrête dedans"
+nom = "Dépasse peu dans la paroi : trou trop petit ou décalé, contact, ou arrêt dedans"
 tri = "À arbitrer"
 entre = ["canalisation", "paroi"]
 enfoncement_sous_mm = 20
 
 [[regles]]
-nom = "Isolant qui touche la paroi, mais pas son tuyau ni sa gaine"
+nom = "Isolant seul dans la paroi : trou sans place pour l'isolant, ou contact"
 tri = "À arbitrer"
 entre = ["calorifuge", "paroi"]
 isolant_seul = true
