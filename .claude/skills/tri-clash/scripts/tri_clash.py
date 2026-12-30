@@ -34,29 +34,32 @@ REGLES_PAR_DEFAUT = Path(__file__).resolve().parent.parent / "regles.toml"
 METRES = {"m": 1.0, "cm": 0.01, "mm": 0.001, "ft": 0.3048, "in": 0.0254, "km": 1000.0, "yd": 0.9144}
 RESEAUX = {"gaine", "canalisation", "cable", "calorifuge", "equipement", "reseau"}  # reseau : nature exacte inconnue
 FAMILLES = RESEAUX | {"porteur", "paroi", "cloison", "plafond", "autre"}
-EXTENSIONS = (".nwc", ".nwd", ".nwf", ".rvt", ".ifc", ".dwg", ".dgn")
+# Une maquette Revit liée apparaît sous la forme « PRJ_CVC.rvt : 53 : emplacement <Non partagé> ».
+FICHIER = re.compile(r"^(.*\.(?:nwc|nwd|nwf|rvt|ifc|dwg|dgn))(?: : .*)?$", re.IGNORECASE)
+NOMS_VIDES = {"file", "fichier", "solid", "solide", "standard", "par defaut", "default", ""}
 
 # Noms de catégories Revit (français et anglais, sans accents) -> famille
 CATEGORIES = {
     "gaine": ["gaines", "gaine", "raccords de gaine", "accessoires de gaine", "gaines flexibles",
               "ducts", "duct fittings", "duct accessories", "flex ducts"],
     "canalisation": ["canalisations", "canalisation", "raccords de canalisation", "accessoires de canalisation",
-                     "canalisations souples", "sprinklers", "pipes", "pipe fittings", "pipe accessories",
+                     "canalisations souples", "canalisations flexibles", "sprinklers", "pipes", "pipe fittings", "pipe accessories",
                      "flex pipes"],
     "cable": ["chemins de cables", "chemin de cables", "raccords de chemins de cables", "conduits",
               "raccords de conduits", "cable trays", "cable tray fittings", "conduit fittings"],
     "calorifuge": ["isolations des gaines", "isolation des gaines", "isolations des canalisations",
                    "isolation des canalisations", "duct insulations", "pipe insulations",
                    "duct insulation", "pipe insulation"],
-    "equipement": ["equipement de genie climatique", "bouches d'aeration", "appareils sanitaires",
+    "equipement": ["installations electriques", "electrical fixtures", "dispositifs de communication",
+                   "dispositifs de donnees", "dispositifs d'alarme incendie", "dispositifs d'eclairage",
+                   "dispositifs de securite", "equipement de genie climatique", "bouches d'aeration", "appareils sanitaires",
                    "equipement electrique", "luminaires", "mechanical equipment", "air terminals",
                    "plumbing fixtures", "electrical equipment", "lighting fixtures"],
-    "porteur": ["ossature", "poteaux porteurs", "fondations", "poutres", "structural framing",
+    "porteur": ["ossature", "poteaux porteurs", "poteaux", "fondations", "poutres", "structural framing",
                 "structural columns", "structural foundations"],
     "paroi": ["murs", "sols", "toits", "walls", "floors", "roofs"],
     "plafond": ["plafonds", "ceilings"],
 }
-CATEGORIE_EXACTE = {nom: fam for fam, noms in CATEGORIES.items() for nom in noms}
 
 # Repli quand la catégorie exacte est absente (IFC, DWG...). L'ordre compte.
 INDICES = [
@@ -75,6 +78,14 @@ def simplifier(texte):
     """Minuscules, sans accents : « Chemins de câbles » -> « chemins de cables »."""
     texte = unicodedata.normalize("NFKD", texte or "")
     return "".join(c for c in texte if not unicodedata.combining(c)).lower().strip()
+
+
+def categorie(texte):
+    """Forme comparable d'une catégorie Revit, sans accents ni pluriels : l'export mélange les deux."""
+    return re.sub(r"(\w)s\b", r"\1", simplifier(texte))
+
+
+CATEGORIE_EXACTE = {categorie(nom): fam for fam, noms in CATEGORIES.items() for nom in noms}
 
 
 def contient_mot(texte, mot):
@@ -127,7 +138,6 @@ class Clash:
 @dataclass
 class Sujet:
     clashs: list
-    mobile: Element
     numero: str = ""
     etat: str = NOUVEAU
     suivi: dict = field(default_factory=dict)
@@ -169,8 +179,11 @@ class Sujet:
     def titre(self):
         ici, face = self.elements
         def libelle(elements):
-            nom = Counter(e.nom or e.famille for e in elements).most_common(1)[0][0]
-            return nom if len(elements) == 1 else f"{nom} (x{len(elements)})"
+            noms = Counter(e.nom or e.famille for e in elements).most_common()
+            if len(noms) == 1:
+                return noms[0][0] + (f" (x{len(elements)})" if len(elements) > 1 else "")
+            autres = len(elements) - noms[0][1]
+            return f"{noms[0][0]} + {autres} autre{'s' if autres > 1 else ''}"
         return f"{libelle(ici)} / {libelle(face)}"
 
     @property
@@ -208,7 +221,7 @@ def trouver_lot(textes, lots):
 
 def trouver_famille(noeuds):
     propres = [simplifier(n) for n in noeuds]
-    famille = next((CATEGORIE_EXACTE[n] for n in propres if n in CATEGORIE_EXACTE), None)
+    famille = next((CATEGORIE_EXACTE[c] for c in map(categorie, noeuds) if c in CATEGORIE_EXACTE), None)
     tout = " / ".join(propres)
     if famille == "paroi" and re.search(INDICES[1][1], tout):
         return "cloison"
@@ -232,7 +245,7 @@ def attribuer_lot(e, noms, regles, candidats):
     """
     lots = regles.get("lots", {})
     # Le fichier le plus précis d'abord : une maquette liée est dans un fichier hôte.
-    lot = trouver_lot([n for n in reversed(e.chemin) if n.lower().endswith(EXTENSIONS)], lots)
+    lot = trouver_lot([m.group(1) for n in reversed(e.chemin) if (m := FICHIER.match(n))], lots)
     if lot != LOT_INCONNU:
         return lot
     if len(candidats) == 1:
@@ -246,11 +259,32 @@ def attribuer_lot(e, noms, regles, candidats):
     return possibles[0] if len(possibles) == 1 else " ou ".join(candidats)
 
 
+def nom_revit(noeuds):
+    """Nom parlant tiré du chemin catégorie / famille / type / ... / matériau. Vide si la catégorie manque."""
+    rang = next((i for i, n in enumerate(noeuds) if categorie(n) in CATEGORIE_EXACTE), None)
+    if rang is None or len(noeuds) < rang + 3:
+        return ""
+    cat, famille, type_ = noeuds[rang:rang + 3]
+    nature = CATEGORIE_EXACTE[categorie(cat)]
+    sans_type = simplifier(type_) in NOMS_VIDES or simplifier(type_) == simplifier(famille)
+    if nature in ("paroi", "plafond"):  # « Mur de base » n'apprend rien, le type si
+        nom = famille if sans_type else type_
+    elif nature == "porteur" or (nature != "gaine" and categorie(famille) == categorie(cat)):
+        nom = famille if sans_type else f"{famille} {type_}"
+    else:  # famille chargeable, ou gaine dont le type ne décrit que le façonnage
+        nom = famille
+    # Le matériau d'une gaine dit souvent soufflage ou reprise (AS, AR).
+    matiere = noeuds[-1] if len(noeuds) > rang + 3 else ""
+    if re.search(r"\bgaine|\bduct", categorie(cat)) and simplifier(matiere) not in NOMS_VIDES:
+        nom += f" ({matiere})"
+    return nom
+
+
 def lire_element(noeud, regles, candidats=()):
     chemin = [(n.text or "").strip() for tag in ("pathlink/node", "pathlink/path") for n in noeud.findall(tag)]
     chemin = [n for n in chemin if n]
     calque = _texte(noeud, "layer")
-    fichiers = [n for n in chemin if n.lower().endswith(EXTENSIONS)]
+    fichiers = [m.group(1) for n in chemin if (m := FICHIER.match(n))]
     proprietes = {simplifier(_texte(n, "name")): _texte(n, "value")
                   for tag in ("objectattribute", "smarttags/smarttag") for n in noeud.findall(tag)}
 
@@ -262,11 +296,11 @@ def lire_element(noeud, regles, candidats=()):
             break
 
     # Le nom du fichier et celui du niveau (« Toiture », « Dalle haute ») ne disent rien de l'élément.
-    utiles = [n for n in chemin if n not in fichiers and n != calque
-              and simplifier(n) not in ("file", "fichier", "solid", "solide")]
-    nom = next((v for k, v in proprietes.items()
+    dans_maquette = [n for n in chemin if not FICHIER.match(n) and n != calque and simplifier(n) not in ("file", "fichier")]
+    utiles = [n for n in dans_maquette if simplifier(n) not in NOMS_VIDES]
+    nom = nom_revit(dans_maquette) or next((v for k, v in proprietes.items()
                 if re.search(r"(item|element).*(name|nom)|(name|nom).*(item|element)", k) and v), "")
-    if not nom or simplifier(nom) in ("solid", "solide"):
+    if simplifier(nom) in NOMS_VIDES:
         nom = utiles[-1] if utiles else ""
     e = Element(id=identifiant, nom=nom, fichier=fichiers[-1] if fichiers else "", chemin=chemin, calque=calque,
                 famille=trouver_famille(utiles + [nom]))
@@ -358,13 +392,14 @@ def lire_rapport(chemin, regles):
     inconnus = sorted({e.fichier or "(maquette non indiquée)" for e in elements if e.lot == LOT_INCONNU})
     if inconnus:
         alertes.append("Lot non reconnu pour : " + ", ".join(inconnus) + ". À ajouter dans [lots].")
-    hesitations = defaultdict(dict)
-    for e in elements:
-        if " ou " in e.lot:
-            hesitations[e.lot][e.cle] = f"{e.nom} (ID {e.id})"
-    for lot, noms in hesitations.items():
-        alertes.append(f"{len(noms)} élément(s) de lot incertain ({lot}) : " + ", ".join(list(noms.values())[:8])
-                       + ("…" if len(noms) > 8 else "") + ". Le chemin de l'élément dans l'export donnerait le lot.")
+    hesitants = [e for e in elements if " ou " in e.lot]
+    for fichier, lot in sorted({(e.fichier, e.lot) for e in hesitants if e.fichier}):
+        alertes.append(f"Maquette à rattacher à un lot ({lot}) : {fichier}. Ajoute son code dans [lots].")
+    sans_fichier = {e.cle: f"{e.nom} (ID {e.id})" for e in hesitants if not e.fichier}
+    if sans_fichier:
+        alertes.append(f"{len(sans_fichier)} élément(s) de lot incertain ({', '.join(sorted({e.lot for e in hesitants}))}) : "
+                       + ", ".join(list(sans_fichier.values())[:8]) + ("…" if len(sans_fichier) > 8 else "")
+                       + ". Le chemin de l'élément dans l'export donnerait le lot.")
     autres = Counter(e.nom for e in elements if e.famille == "autre")
     if autres:
         alertes.append(f"{sum(autres.values())} élément(s) de nature non reconnue, dont : "
@@ -450,20 +485,24 @@ def traversees_ecartees(clashs, regles):
 # --------------------------------------------------------------------------- regroupement
 
 def orienter(c, frequence=None):
-    """Place d'abord l'élément à déplacer en priorité : le réseau, sinon le plus souvent en conflit."""
+    """Côté 1 et côté 2 d'un clash : le réseau d'abord ; entre deux réseaux, par ordre de lot."""
     if hasattr(c, "_sens"):
         return c._sens
     ra, rb = c.a.famille in RESEAUX, c.b.famille in RESEAUX
     if ra != rb:
-        sens = (c.a, c.b) if ra else (c.b, c.a)
+        a_d_abord = ra
+    elif ra:
+        a_d_abord = (c.a.lot, c.a.cle) <= (c.b.lot, c.b.cle)
     else:
         f = frequence or {}
-        sens = (c.a, c.b) if (f.get(c.a.cle, 0), c.a.cle) >= (f.get(c.b.cle, 0), c.b.cle) else (c.b, c.a)
-    c._sens = sens
-    return sens
+        a_d_abord = (f.get(c.a.cle, 0), c.a.cle) >= (f.get(c.b.cle, 0), c.b.cle)
+    c._sens = (c.a, c.b) if a_d_abord else (c.b, c.a)
+    return c._sens
 
 
-def regrouper(clashs, distance_m):
+def regrouper(clashs, reglages):
+    proche = reglages.get("distance_regroupement_m", 0.5)
+    croisement = reglages.get("distance_reseaux_m", 5)
     frequence = Counter(e.cle for c in clashs for e in (c.a, c.b))
     parent = list(range(len(clashs)))
 
@@ -473,34 +512,44 @@ def regrouper(clashs, distance_m):
             i = parent[i]
         return i
 
-    premiers, par_support = {}, defaultdict(list)
+    premiers, voisinages = {}, defaultdict(list)
     for i, c in enumerate(clashs):
         x, y = orienter(c, frequence)
-        # Un réseau qui touche 12 poutres = 1 arbitrage. Un réseau qui traverse 3 murs = 3 réservations.
-        # Les clashs ignorés tiennent sur une ligne par motif, lots et niveau.
-        if c.tri == IGNORER:
+        entre_reseaux = x.famille in RESEAUX and y.famille in RESEAUX
+        if c.tri == IGNORER:  # une ligne par motif, lots et niveau
             cle = (c.tri, c.raison, x.lot, y.lot, c.niveau)
-        else:
-            cle = (c.tri, x.cle, y.lot) + ((y.cle,) if c.tri == RESERVATION else ())
+        elif c.tri == RESERVATION:  # un réseau qui traverse 3 murs = 3 réservations
+            cle = (c.tri, x.cle, y.cle)
+        elif entre_reseaux and c.point:  # entre réseaux, un sujet = un endroit : voir plus bas
+            cle = (i,)
+        else:  # un réseau qui touche 12 poutres = 1 arbitrage
+            cle = (c.tri, x.cle, y.lot)
         parent[racine(i)] = racine(premiers.setdefault(cle, i))
-        if c.point and c.tri != IGNORER:
-            par_support[(c.tri, x.lot, y.cle)].append(i)
+        if not c.point or c.tri == IGNORER:
+            continue
+        if entre_reseaux:
+            # Même endroit, ou même élément touché un peu plus loin.
+            voisinages[(c.tri, x.lot, y.lot), proche].append(i)
+            for e in (x, y):
+                voisinages[(c.tri, x.lot, y.lot, e.cle), croisement].append(i)
+        else:
+            # Une gaine, son coude et son calorifuge au même endroit de la même poutre : même sujet.
+            voisinages[(c.tri, x.lot, y.cle), proche].append(i)
 
-    # Une gaine, son coude et son calorifuge au même endroit sur la même poutre : même sujet.
-    for indices in par_support.values():
+    for (_, distance), indices in voisinages.items():
         indices.sort(key=lambda i: clashs[i].point[0])
         for rang, i in enumerate(indices):
             for j in indices[rang + 1:]:
-                if clashs[j].point[0] - clashs[i].point[0] > distance_m:
+                if clashs[j].point[0] - clashs[i].point[0] > distance:
                     break
-                if math.dist(clashs[i].point, clashs[j].point) <= distance_m:
+                if math.dist(clashs[i].point, clashs[j].point) <= distance:
                     parent[racine(j)] = racine(i)
 
     paquets = defaultdict(list)
     for i, c in enumerate(clashs):
         paquets[racine(i)].append(c)
-    sujets = [Sujet(clashs=p, mobile=orienter(p[0])[0]) for p in paquets.values()]
-    sujets.sort(key=lambda s: (TRIS.index(s.tri), -len(s.clashs), -(s.penetration_mm or 0), s.lots, s.titre))
+    sujets = [Sujet(clashs=p) for p in paquets.values()]
+    sujets.sort(key=lambda s: (TRIS.index(s.tri), -(s.penetration_mm or 0), -len(s.clashs), s.lots, s.titre))
     return sujets
 
 
@@ -813,6 +862,7 @@ def ecrire_excel(chemin, sujets, bilan, alertes, source):
 def ecrire_compte_rendu(chemin, sujets, bilan, source):
     from docx import Document
     from docx.enum.section import WD_ORIENT
+    from docx.oxml import OxmlElement
     from docx.shared import Cm, Pt
 
     doc = Document()
@@ -854,6 +904,11 @@ def ecrire_compte_rendu(chemin, sujets, bilan, source):
                                f"{s.penetration_mm} mm" if s.penetration_mm else "", l["État"], l["Commentaire"]]
                 for cellule, valeur, largeur in zip(cellules, valeurs, largeurs):
                     cellule.text, cellule.width = "" if valeur is None else str(valeur), Cm(largeur)
+            for rang, ligne in enumerate(t.rows):  # pas de ligne coupée entre deux pages, en-tête répété
+                proprietes = ligne._tr.get_or_add_trPr()
+                proprietes.append(OxmlElement("w:cantSplit"))
+                if rang == 0:
+                    proprietes.append(OxmlElement("w:tblHeader"))
             if len(du_lot) > MAX_LIGNES_WORD:
                 doc.add_paragraph(f"Et {len(du_lot) - MAX_LIGNES_WORD} autre(s) sujet(s), à lire dans le suivi Excel.")
     ecartes = [s for s in sujets if s.etat == RECLASSE and s.tri_final == IGNORER]
@@ -882,7 +937,7 @@ def analyser(rapport, regles, precedent=None):
     actifs = [c for c in clashs if c.statut != "resolved"]
     resolus = {x for c in clashs if c.statut == "resolved" for x in (c.cle, c.guid) if x}
     trier(actifs, regles)
-    sujets = regrouper(actifs, regles.get("reglages", {}).get("distance_regroupement_m", 0.5))
+    sujets = regrouper(actifs, regles.get("reglages", {}))
     anciens = []
     if precedent:
         if Path(precedent).suffix.lower() == ".xml":

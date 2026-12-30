@@ -368,3 +368,73 @@ def test_lot_non_declare_refuse(tmp_path):
     (tmp_path / "r.toml").write_text('[lots]\nCVC = ["CVC"]\n[familles]\ncable = ["PLOMB"]\n', encoding="utf-8")
     with pytest.raises(SystemExit, match="PLOMB"):
         t.charger_regles(tmp_path / "r.toml")
+
+
+# --- export complet : maquettes Revit liées, chemin catégorie / famille / type / matériau
+
+def objet_revit(ident, maquette, niveau, *chemin):
+    noeuds = ["Fichier", "PRJ_SYNTHESE.nwd", f"{maquette}.rvt : 53 : emplacement &lt;Non partagé&gt;", niveau, *chemin]
+    return objet(ident, chemin[-1], niveau).replace("</layer>", "</layer><pathlink>" + "".join(
+        f"<node>{n}</node>" for n in noeuds) + "</pathlink>")
+
+
+def clash_revit(n, x, a, b, d=-0.05):
+    return ligne("clashresult", n, a, b, d).replace(f'x="{n}0"', f'x="{x}"')
+
+
+def gaine(i):
+    return objet_revit(i, "PRJ_7010_RDC", "RDC", "Gaine", "Gaine rectangulaire", "Piquage et coude", "Gaine rectangulaire", "AR")
+
+
+def chemin_cables(i):
+    return objet_revit(i, "PRJ_7020_A", "N0", "Chemins de câbles", "Chemin de câbles avec raccords", "Par défaut",
+                       "Chemin de câbles avec raccords", "Solide")
+
+
+CODES = PAR_DEFAUT.replace('CVC = [', 'CVC = ["7010", ').replace('ELE = [', 'ELE = ["7020", ')
+
+
+def analyser_revit(tmp_path, *clashs, regles=CODES):
+    (tmp_path / "r.xml").write_text(ex.xml_rapport([ex.xml_test("T", list(clashs), gauche=GAUCHE, droite=DROITE)]), encoding="utf-8")
+    return t.analyser(tmp_path / "r.xml", t.tomllib.loads(regles))
+
+
+def test_maquette_liee_donne_le_lot_et_le_vrai_nom(tmp_path):
+    tube = objet_revit(3, "PRJ_7020_A", "N0", "Accessoire de canalisation", "Vanne", "DN20", "Vanne", "Poignée Rouge")
+    iso = objet_revit(4, "PRJ_7010_RDC", "RDC", "Isolations des canalisations", "Isolation des canalisations", "Calorifuge",
+                      "Isolation des canalisations", "Acier inoxydable")
+    sujets, _, alertes = analyser_revit(tmp_path, clash_revit(1, 0, gaine(1), chemin_cables(2)), clash_revit(2, 50, iso, tube))
+    elements = {e.id: (e.lot, e.famille, e.nom, e.fichier) for s in sujets for c in s.clashs for e in (c.a, c.b)}
+    assert elements == {
+        "1": ("CVC", "gaine", "Gaine rectangulaire (AR)", "PRJ_7010_RDC.rvt"),
+        "2": ("ELE", "cable", "Chemin de câbles avec raccords", "PRJ_7020_A.rvt"),
+        "3": ("ELE", "canalisation", "Vanne", "PRJ_7020_A.rvt"),
+        "4": ("CVC", "calorifuge", "Isolation des canalisations Calorifuge", "PRJ_7010_RDC.rvt")}
+    assert alertes == []
+
+
+def test_maquette_sans_lot_connu_est_nommee(tmp_path):
+    vanne = objet_revit(3, "PRJ_7030_X", "N0", "Canalisation", "Canalisation", "Inox", "Canalisation", "Acier")
+    _, _, alertes = analyser_revit(tmp_path, clash_revit(1, 0, gaine(1), vanne))
+    assert [a for a in alertes if "PRJ_7030_X.rvt" in a and "FLS ou PLB ou ELE" in a]
+
+
+def test_mur_porte_le_nom_de_son_type(tmp_path):
+    mur = objet_revit(9, "PRJ_STR_A", "N0", "Murs", "Mur de base", "Voile béton 20", "Mur de base", "Béton")
+    sujets, *_ = analyser_revit(tmp_path, clash_revit(1, 0, gaine(1), mur))
+    assert (sujets[0].titre, sujets[0].lots, sujets[0].tri) == ("Gaine rectangulaire (AR) / Voile béton 20", ["CVC", "STR"], t.RESERVATION)
+
+
+def test_entre_reseaux_un_sujet_par_endroit(tmp_path):
+    cdc = chemin_cables(2)
+    sujets, *_ = analyser_revit(tmp_path, clash_revit(1, 0, gaine(1), cdc), clash_revit(2, 4, gaine(3), cdc),
+                                clash_revit(3, 15, gaine(4), cdc))
+    assert sorted(len(s.clashs) for s in sujets) == [1, 2]
+    # Le côté 1 reste le même lot dans tout le sujet, pour coller les ID dans la bonne maquette.
+    for s in sujets:
+        assert [{e.lot for e in cote} for cote in s.elements] == [{"CVC"}, {"ELE"}]
+
+
+def test_sujets_classes_par_enfoncement(tmp_path):
+    sujets, *_ = analyser_revit(tmp_path, clash_revit(1, 0, gaine(1), chemin_cables(2), -0.01), clash_revit(2, 50, gaine(3), chemin_cables(4), -0.09))
+    assert [s.penetration_mm for s in sujets] == [90, 10]

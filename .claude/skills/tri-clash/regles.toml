@@ -4,11 +4,14 @@
 [reglages]
 # Deux clashs plus proches que cette distance, sur le même mur ou la même poutre, forment un seul sujet.
 distance_regroupement_m = 0.5
+# Entre deux réseaux, un sujet = un endroit. Deux clashs du même élément plus éloignés que ça font deux sujets.
+distance_reseaux_m = 5
 # Lots techniques : tout ce qu'ils contiennent est un réseau, même si l'export ne dit pas quoi.
 reseaux = ["CVC", "PLB", "ELE", "SPK", "FLS"]
 
 # Comment reconnaître le lot d'après le nom du fichier source (PROJET_CVC_R25.nwc -> CVC)
-# ou, à défaut, d'après le jeu de sélection utilisé dans le test Navisworks (MAQ CVC -> CVC).
+# Un numéro de lot marche aussi : CVC = ["7010"] reconnaît PROJET_7010_R25.rvt.
+# À défaut, d'après le jeu de sélection utilisé dans le test Navisworks (MAQ CVC -> CVC).
 # Un code de 4 lettres ou moins doit être isolé par un tiret, un espace, un point ou un _.
 [lots]
 STR = ["STR", "GO", "STRUCTURE", "BETON"]

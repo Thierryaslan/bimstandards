@@ -37,7 +37,7 @@ même façon ; ton rôle est de préparer les entrées, de lire le résultat ave
    Il affiche les sujets, ce qui est sorti de la liste et les points à vérifier : pas besoin de relire l'Excel.
 4. **Traite les lignes « À vérifier ».** Un lot non reconnu ou un élément de nature inconnue fausse le tri. Propose
    l'ajout qui manque dans les règles, puis relance. Ne devine pas un lot : demande.
-   Le lot vient du nom du fichier, sinon du jeu de sélection du test (`MAQ CVC`). Le calque, lui, est le nom du niveau
+   Le lot vient du nom du fichier, y compris par un numéro de lot (`PROJET_7010_R25.rvt`) à ajouter dans `[lots]`, sinon du jeu de sélection du test (`MAQ CVC`). Le calque, lui, est le nom du niveau
    dans la maquette : il ne dit rien du lot, et un même niveau peut avoir plusieurs noms (`N01`, `R+1`), à relier dans
    `[niveaux]`. S'il reste « PLB ou ELE », ou si des groupes sont exportés sur une seule ligne et cachent des clashs,
    dis-le et propose de refaire l'export.
@@ -56,7 +56,8 @@ Les rapports contiennent des données de projet. Ne les ajoute pas à un dépôt
 
 ## Lire le résultat
 
-- **Sujet** : un réseau qui touche 12 poutres est un seul arbitrage. Un réseau qui traverse 3 murs donne 3 réservations.
+- **Sujet** : entre deux réseaux, un sujet est un endroit : le même chemin de câbles qui touche deux gaines à 10 m d'écart
+  donne deux sujets. Un réseau qui touche 12 poutres est un seul arbitrage. Un réseau qui traverse 3 murs donne 3 réservations.
   Une gaine, son coude et son calorifuge au même endroit de la même poutre forment un seul sujet.
 - **À ignorer** : regroupé sur une ligne par motif, lots et niveau. Tout reste visible dans l'onglet Détail.
 - **États dans la liste** : Nouveau, Toujours là, Reclassé (même conflit, autre tri proposé), Revenu (il était sorti).
