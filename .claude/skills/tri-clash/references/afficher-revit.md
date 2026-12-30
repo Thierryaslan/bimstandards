@@ -43,13 +43,14 @@ Relancer « Afficher les clashs » remplace les repères. Ils ne comptent jamais
 ## Quand une partie seulement est copiée
 
 Un réseau déplacé dans la maquette ouverte est encore à son ancienne place dans le lien. Le plugin relie donc chaque copie à son original,
-d'après le type, la taille, la longueur, le système et la position des extrémités, et ne compte plus l'original. Revit n'en garde aucune trace :
+d'après la taille, la longueur, le système et la position des extrémités, et ne compte plus l'original. Revit n'en garde aucune trace, et
+il change parfois le nom des familles en collant (« Coude » devient « Coude1 ») : le nom ne sert donc que pour un appareil sans taille.
 
 | Cas | Ce que fait le plugin |
 |---|---|
 | Copie sur place, déplacée d'un bloc, rallongée ou coupée en deux | L'original n'est plus compté |
-| Plusieurs réseaux identiques à côté, un seul copié | Les originaux restent, avec « Peut-être l'ancienne place d'un réseau que tu as copié et déplacé (copie ID …) ». À arbitrer |
-| Copie déplacée de plus de 2 m, ou changée de taille et déplacée | L'original reste compté, sans avertissement : son clash ressort |
+| Plusieurs réseaux identiques à côté, un seul copié. Ou copie changée aux deux bouts, à moins de 50 cm | Les originaux restent, avec « Peut-être l'ancienne place d'un réseau que tu as copié et déplacé (copie ID …) ». À arbitrer |
+| Copie déplacée de plus de 2 m, ou changée de taille et déplacée | L'original reste compté : son clash ressort. La copie est dans « sans original reconnu » |
 | Copie supprimée | L'original reste compté |
 
 À la fin, la fenêtre donne le nombre d'objets remplacés, et le tri le redit dans les points à vérifier. **Si ce nombre est très loin de ce
@@ -58,8 +59,10 @@ que la personne a copié, ne te fie pas au résultat** : demande-lui de vérifie
 Un rapport qui ne contient que les copies d'un lot, ou dont un côté est vide, ne fait rien sortir du suivi : les sujets vont dans
 « Non recontrôlés ». Garde alors le suivi d'avant et refais la détection.
 
-La reconnaissance est essayée sur une fausse maquette, avec 110 000 réseaux tirés au hasard : aucun réseau non copié n'a été écarté pour des
-déplacements de moins de 60 cm. Pas encore dans un vrai Revit.
+Le rapport XML liste chaque paire dans `<copies>` (ID de la copie, ID de l'original, écart en mm) et les copies sans original : c'est là qu'il
+faut regarder si un clash corrigé ressort. La reconnaissance est essayée sur une fausse maquette, avec 216 000 réseaux tirés au hasard : aucun
+réseau non copié n'a été écarté pour des déplacements de moins de 60 cm, et chaque copie est reconnue ou signalée. Jusqu'à 4 m, 8 sur 108 000
+l'ont été à tort. La version 1.3.0 comparait aussi les noms : dans un vrai projet, elle ratait les familles renommées.
 
 ## Essayer la première fois
 

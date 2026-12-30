@@ -501,6 +501,9 @@ def lire_rapport(chemin, regles):
         if copies is not None and copies.get("remplaces") != "0":
             alertes.append(f"{copies.get('remplaces')} objet(s) des liens ne sont plus comptés, car leur copie dans la maquette ouverte les remplace "
                            f"(dont {copies.get('deplaces')} déplacés ou modifiés).")
+        if copies is not None and copies.get("sans_original", "0") != "0":
+            alertes.append(f"{copies.get('sans_original')} réseau(x) copiés n'ont pas d'original reconnu dans les liens : nouveaux, ou très modifiés. "
+                           "Pour ceux-là, l'ancien emplacement compte peut-être encore.")
         demolis = racine.find("demolis")
         if demolis is not None:
             alertes.append(f"{demolis.get('nombre')} objet(s) marqués démolis dans Revit, non contrôlés.")

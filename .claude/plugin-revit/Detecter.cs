@@ -96,6 +96,7 @@ namespace SyntheseTrous
                               + $"\n\nÀ donner à Claude, avec le dernier suivi Excel :\n{dialogue.FileName}"
                               + (resultat.Remplaces == 0 ? "" : $"\n\n{resultat.Remplaces} objets des liens sont remplacés par leur copie, dont {resultat.Deplaces} que tu as déplacés ou modifiés.")
                               + (resultat.Incertains == 0 ? "" : $"\n{resultat.Incertains} autres ont peut-être été déplacés : leurs clashs restent, avec l'ID de la copie.")
+                              + (resultat.SansOriginal.Count == 0 ? "" : $"\n{resultat.SansOriginal.Count} de tes réseaux n'ont pas d'original reconnu : nouveaux, ou très modifiés.")
                               + (vides.Count == 0 ? "" : "\n\nATTENTION, aucun objet dans cette zone pour : " + string.Join(", ", vides))
                               + (suspect == null ? "" : $"\n\nÀ VÉRIFIER : « {suspect.Key.Element.Name} » (ID {Lecture.Numero(suspect.Key.Element.Id)}) cause {suspect.Count()} clashs à lui seul."),
                 ExpandedContent = $"Objets comparés : {string.Join(", ", resultat.Tests.SelectMany(t => new[] { (t.LotA, t.A), (t.LotB, t.B) }).Distinct().Select(x => $"{x.Item1} {x.Item2.Objets.Count}"))}"

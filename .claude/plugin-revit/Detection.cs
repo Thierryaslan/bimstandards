@@ -84,6 +84,8 @@ namespace SyntheseTrous
         public Dictionary<string, int> SansForme = [];  // catégorie -> nombre d'objets sans volume, donc non contrôlés
         public int Lumieres;                            // volumes de lumière des luminaires, ignorés
         public int Demolis;                             // objets marqués démolis, ignorés
+        public List<(Objet Original, double Ecart)> Liens = []; // chaque original relié à sa copie, et la distance entre les deux en mètres
+        public List<Objet> SansOriginal = [];           // copies dont l'original n'est pas reconnu : nouveau réseau, ou original encore compté
         public int Remplaces, Deplaces, Incertains;     // réseaux d'un lien remplacés par leur copie, dont déplacés ; et ceux dont on doute
         public List<string> Trous = [];                 // une liste au format de « Lister les trous » par maquette touchée
     }
@@ -317,6 +319,7 @@ namespace SyntheseTrous
                 var copies = cotes.Where(c => c.Maquette.Ouverte && c.Lot.Equals(lot, StringComparison.OrdinalIgnoreCase)).SelectMany(c => Lister(c.Maquette, zone.Elargie(2), ref ailleurs)).ToList();
                 if (copies.Count > 0) Copies.Relier(lien.Objets, copies, resultat);
             }
+            resultat.SansOriginal.RemoveAll(o => !zone.Touche(o.Min, o.Max));
             var testees = new HashSet<(Maquette, Maquette)>(resultat.Tests.SelectMany(t => new[] { (t.A, t.B), (t.B, t.A) }));
             bool Remplace(Objet o, Objet enFace) => o.CopieSure && testees.Contains((o.Copie!.Maquette, enFace.Maquette)); // sa copie est contrôlée à sa place
 

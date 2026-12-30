@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Autodesk.Revit.DB;
 
 namespace SyntheseTrous
@@ -25,21 +26,29 @@ namespace SyntheseTrous
         {
             public readonly Objet Objet = objet;
             public readonly P[] Points = points;
-            public readonly string Type = Decrire(objet), Systeme = LireSysteme(objet);
+            public readonly string Taille = LireTaille(objet.Element), Nom = LireNom(objet), Systeme = LireSysteme(objet);
             public bool Libre => Objet.Copie == null;
 
             static string LireSysteme(Objet o) => string.Join("", new[] { BuiltInParameter.RBS_DUCT_SYSTEM_TYPE_PARAM, BuiltInParameter.RBS_PIPING_SYSTEM_TYPE_PARAM }
                 .Select(p => o.Element.get_Parameter(p)?.AsElementId() is { } id ? o.Maquette.Doc.GetElement(id)?.Name : ""));
 
-            static string Decrire(Objet o)
+            /// <summary>« 200 mmø-160 mmø » et « 200ø-160ø » : l'écriture dépend des unités de chaque maquette.</summary>
+            static string LireTaille(Element e)
             {
-                var e = o.Element;
-                var type = o.Maquette.Doc.GetElement(e.GetTypeId()) as ElementType;
-                return string.Join("|", Tailles.Select(t => e.get_Parameter(t) is { HasValue: true } p ? Math.Round(p.AsDouble() * Lecture.Pied * 1000).ToString() : "").Prepend(type?.Name).Prepend(type?.FamilyName));
+                var cotes = string.Join("-", Tailles.Select(t => e.get_Parameter(t)).Where(p => p is { HasValue: true }).Select(p => Math.Round(p!.AsDouble() * Lecture.Pied * 1000)));
+                return cotes != "" ? cotes : string.Join("-", Regex.Matches(e.get_Parameter(BuiltInParameter.RBS_CALCULATED_SIZE)?.AsString() ?? "", @"\d+").Cast<Match>().Select(m => m.Value));
+            }
+
+            /// <summary>En collant, Revit peut renommer « Coude » en « Coude1 », ou prendre une famille déjà là. Le nom ne sert donc que pour un objet sans taille.</summary>
+            static string LireNom(Objet o)
+            {
+                var type = o.Maquette.Doc.GetElement(o.Element.GetTypeId()) as ElementType;
+                string Net(string? nom) => (nom ?? "").TrimEnd("0123456789 ".ToCharArray());
+                return Net(type?.FamilyName) + "|" + Net(type?.Name);
             }
 
             public bool Droit => Points.Length == 2;
-            public bool Comme(Trace autre) => Points.Length == autre.Points.Length && Type == autre.Type;
+            public bool Comme(Trace autre) => Points.Length == autre.Points.Length && Taille == autre.Taille && (Taille != "" || Nom == autre.Nom);
             public bool Ici(Trace autre) => Points.Length == autre.Points.Length && Ecart(autre) <= Pareil && (Points[Points.Length - 1] - autre.Points[Points.Length - 1]).Norme <= Pareil;
             public double Ecart(Trace autre) => (Points[0] - autre.Points[0]).Norme;
             /// <summary>Même longueur et même direction : l'un est l'autre, déplacé d'un bloc.</summary>
@@ -49,6 +58,20 @@ namespace SyntheseTrous
                 P a = Points[1] - Points[0], b = autre.Points[1] - autre.Points[0];
                 return a.Norme > Pareil && b.Norme > Pareil && a.Unitaire.Vectoriel(b.Unitaire).Norme < 0.001 && a.Scalaire(b) > 0;
             }
+        }
+
+        /// <summary>Parmi des réseaux possibles, ceux du même système : l'aller et le retour côte à côte. Pas du même nom : Revit a pu le changer en collant.</summary>
+        static List<Trace> Preferer(List<Trace> liste, Trace c) => liste.Where(o => o.Systeme == c.Systeme).ToList() is { Count: > 0 } mieux ? mieux : liste;
+
+        /// <summary>Côte à côte à moins de 50 cm, sur au moins la moitié du plus court.</summary>
+        static bool Longe(Trace o, Trace c)
+        {
+            P u = c.Points[1] - c.Points[0], v = o.Points[1] - o.Points[0];
+            if (u.Norme <= Pareil || v.Norme <= Pareil || u.Unitaire.Vectoriel(v.Unitaire).Norme > 0.02) return false;
+            double[] le_long = [.. o.Points.Select(p => (p - c.Points[0]).Scalaire(u.Unitaire)).OrderBy(x => x)];
+            var ecart = o.Points[0] - c.Points[0];
+            return (ecart - u.Unitaire * ecart.Scalaire(u.Unitaire)).Norme <= Proche
+                && Math.Min(le_long[1], u.Norme) - Math.Max(le_long[0], 0) >= Math.Min(u.Norme, v.Norme) / 2;
         }
 
         static Trace? Lire(Objet o)
@@ -90,8 +113,7 @@ namespace SyntheseTrous
             {
                 var ici = Candidats(c, Portee).ToList();
                 if (ici.Count > 0 && ici.Min(o => o.Ecart(c)) > Proche) ici = Candidats(c, Voisinage).ToList();
-                var pareils = ici.Where(o => o.Systeme == c.Systeme).ToList(); // l'aller et le retour côte à côte
-                return pareils.Count > 0 ? pareils : ici;
+                return Preferer(ici, c);
             }
             var possibles = restantes.Where(c => c.Droit).ToDictionary(c => c, Possibles);
             var demandeurs = possibles.SelectMany(p => p.Value.Select(o => (Original: o, Copie: p.Key))).ToLookup(p => p.Original, p => p.Copie);
@@ -115,19 +137,33 @@ namespace SyntheseTrous
                     restantes.Remove(c);
                 }
             }
+            // Un raccord seul ne prouve rien. Trois qui ont bougé pareil, et aucun autre déplacement moitié aussi fréquent : c'est le bon.
+            var points = restantes.Where(c => !c.Droit).Select(c => (Copie: c, Ecarts: Preferer(Candidats(c, Portee).ToList(), c).Select(o => c.Points[0] - o.Points[0]).ToList())).Where(p => p.Ecarts.Count > 0).ToList();
+            if (points.Sum(p => p.Ecarts.Count) <= 20000) // au-delà, trop long pour ce que ça apporte
+                foreach (var (c, ecarts) in points)
+                {
+                    var autour = points.Where(p => (p.Copie.Points[0] - c.Points[0]).Norme <= Voisinage).ToList();
+                    var votes = ecarts.Select(e => (Ecart: e, Voix: autour.Count(p => p.Ecarts.Any(x => (x - e).Norme <= Pareil)))).OrderByDescending(v => v.Voix).ToList();
+                    if (votes[0].Voix >= 3 && votes.Skip(1).All(v => (v.Ecart - votes[0].Ecart).Norme <= Pareil || 2 * v.Voix <= votes[0].Voix)) deplacements.Add((votes[0].Ecart, c.Points[0]));
+                }
             // Déplacé comme son voisin, ou rallongé : une extrémité n'a pas bougé, ou a suivi le voisin.
             restantes.RemoveAll(c =>
             {
                 var connus = deplacements.Where(d => (d.Ou - c.Points[0]).Norme <= Voisinage).Select(d => d.Ecart).ToList();
                 bool Suit(P o, P q, bool surPlace) => surPlace && (o - q).Norme <= Pareil || connus.Any(e => (o + e - q).Norme <= Pareil);
-                var trouves = parCategorie[c.Objet.Categorie].Where(o => (o.Libre || o.Droit) && o.Comme(c)
-                    && (c.Droit ? o.MemeDirection(c) && (Suit(o.Points[0], c.Points[0], true) || Suit(o.Points[1], c.Points[1], true)) : Suit(o.Points[0], c.Points[0], false))).ToList();
+                var trouves = Preferer(parCategorie[c.Objet.Categorie].Where(o => (o.Libre || o.Droit) && o.Comme(c)
+                    && (c.Droit ? o.MemeDirection(c) && (Suit(o.Points[0], c.Points[0], true) || Suit(o.Points[1], c.Points[1], true)) : Suit(o.Points[0], c.Points[0], false))).ToList(), c);
                 if (trouves.Count != 1) return false;
                 if (trouves[0].Libre) Lier(trouves[0], c, true); // sinon, un tube coupé en deux : l'original est déjà remplacé par l'autre morceau
                 return true;
             });
             foreach (var c in restantes)
-                foreach (var o in (c.Droit ? possibles[c].Where(o => o.Libre && o.Ecart(c) <= Portee) : Candidats(c, Portee / 2)).ToList()) Lier(o, c, false);
+            {
+                var doutes = (c.Droit ? possibles[c].Where(o => o.Libre && o.Ecart(c) <= Portee) : Candidats(c, Portee / 2)).ToList();
+                if (c.Droit && doutes.Count == 0) doutes = Preferer(parCategorie[c.Objet.Categorie].Where(o => o.Libre && o.Taille == c.Taille && o.Droit && Longe(o, c)).ToList(), c);
+                foreach (var o in doutes) Lier(o, c, false);
+                if (doutes.Count == 0) resultat.SansOriginal.Add(c.Objet);
+            }
 
             var isolees = new HashSet<ElementId>(copies.Select(c => c.Element).OfType<InsulationLiningBase>().Select(i => i.HostElementId));
             var hotes = originaux.Where(o => o.Copie != null).ToDictionary(o => o.Element.Id);
@@ -137,6 +173,7 @@ namespace SyntheseTrous
                 (o.Copie, o.CopieSure) = (hote.Copie, hote.CopieSure && isolees.Contains(hote.Copie!.Element.Id));
                 if (o.CopieSure && bouges.Contains(hote)) bouges.Add(o);
             }
+            resultat.Liens.AddRange(originaux.Where(o => o.Copie != null && o.Element is not InsulationLiningBase).Select(o => (o, Lire(o)!.Ecart(Lire(o.Copie!)!))));
             resultat.Remplaces += originaux.Count(o => o.CopieSure);
             resultat.Deplaces += bouges.Count;
             resultat.Incertains += originaux.Count(o => o.Copie != null && !o.CopieSure);

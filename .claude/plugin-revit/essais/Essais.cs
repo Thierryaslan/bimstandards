@@ -385,7 +385,7 @@ Verifier("un fichier qui n'est pas un classeur est refusé", Refus(pasExcel), "C
     Document Lot(string titre, params Element[] objets) => new() { Title = titre, Elements = [new Level { Id = new(1), Name = "RDC", ProjectElevation = 0 },
         new ElementType { Id = new(21), FamilyName = "Gaine rectangulaire", Name = "Acier galva" }, new ElementType { Id = new(22), FamilyName = "Canalisation", Name = "PVC" },
         new MEPSystemType { Id = new(51), Name = "Aller" }, new MEPSystemType { Id = new(52), Name = "Retour" },
-        new ElementType { Id = new(28), FamilyName = "Isolation", Name = "19 mm" }, new ElementType { Id = new(29), FamilyName = "Coude", Name = "90" }, .. objets] };
+        new ElementType { Id = new(28), FamilyName = "Isolation", Name = "19 mm" }, new ElementType { Id = new(29), FamilyName = "Coude", Name = "90" }, new ElementType { Id = new(30), FamilyName = "CVC_Coude embouti1", Name = "Standard" }, .. objets] };
     // Un tube ou une gaine carrée, d'un bout à l'autre, parallèle à un axe.
     T Droit<T>(T e, long id, bool gaine, double x, double y, double z, double x2, double y2, double z2, double cote) where T : Element
     {
@@ -454,6 +454,28 @@ Verifier("un fichier qui n'est pas un classeur est refusé", Refus(pasExcel), "C
     // Un coude identique à un autre, déplacé avec son tube : le déplacement du tube lève le doute.
     Element[] ligne = [Tube(2006, 2, 5, 2.5, 5.9), Coude(2007, 2, 6, 2.5), Coude(2008, 2, 6.12, 2.5)];
     Verifier("le raccord suit son tube", Paires(Partiel([gaines[1]], ligne, [Tube(3016, 2, 5, 2.1, 5.9), Coude(3017, 2, 6, 2.1), Gaine(3099, 30, 2.5)]).Resultat), "CVC vs PLB:1002/2008 (2 2 0)");
+    // En collant, Revit renomme la famille (« Coude » devient « Coude1 ») ou prend celle de même usage déjà là. La taille, elle, ne change pas, à son écriture près.
+    Element Raccord(long id, double x, double y, double z, long type, string taille)
+    {
+        var e = Coude(id, x, y, z); e.TypeId = new(type); e.Reglages[BuiltInParameter.RBS_CALCULATED_SIZE] = new("Taille", taille); return e;
+    }
+    Element[] coudes = [Raccord(2030, 2, 6, 2.5, 29, "100 mmø-100 mmø"), Raccord(2031, 2.4, 6.5, 2.5, 29, "100 mmø-100 mmø"), Raccord(2032, 3.1, 7, 2.5, 29, "100 mmø-100 mmø")];
+    Verifier("raccords renommés : trois déplacements pareils suffisent", Paires(Partiel([gaines[1]], coudes, [Raccord(3030, 2, 6.13, 2.0, 30, "100ø-100ø"), Raccord(3031, 2.4, 6.63, 2.0, 30, "100ø-100ø"),
+        Raccord(3032, 3.1, 7.13, 2.0, 30, "100ø-100ø"), Gaine(3099, 30, 2.5)]).Resultat), " (3 3 0)");
+    Verifier("un raccord renommé seul : signalé", Paires(Partiel([gaines[1]], [coudes[0]], [Raccord(3030, 2, 6.13, 2.0, 30, "100ø-100ø"), Gaine(3099, 30, 2.5)]).Resultat), "CVC vs PLB:1002/2030?3030 (0 0 1)");
+    Verifier("une autre taille : pas la copie", Paires(Partiel([gaines[1]], [coudes[0]], [Raccord(3030, 2, 6.13, 2.0, 30, "125ø-125ø"), Gaine(3099, 30, 2.5)]).Resultat), "CVC vs PLB:1002/2030 (0 0 0)");
+    // Une rangée de raccords tous les 40 cm : décalée d'un cran ou sur place, on ne peut pas savoir.
+    var rangee = Enumerable.Range(0, 8).Select(i => Raccord(2040 + i, 1 + 0.4 * i, 6, 2.5, 29, "100")).ToArray();
+    Verifier("rangée régulière : rien d'écarté", Partiel([gaines[1]], rangee, [.. Enumerable.Range(0, 4).Select(i => Raccord(3040 + i, 1.2 + 0.4 * i, 6, 2.5, 30, "100")), Gaine(3099, 30, 2.5)]).Resultat.Remplaces, 0);
+    Element renomme = Tube(3050, 2, 5, 2.1, 7); renomme.TypeId = new(29);
+    Verifier("type de tuyau renommé", Paires(Partiel([gaines[1]], [tubes[1]], [renomme, Gaine(3099, 30, 2.5)]).Resultat), " (1 1 0)");
+    // Deux tuyaux jumeaux de types différents, un seul copié. Revit lui a donné le nom de l'autre : on ne sait pas lequel c'est.
+    var jumeau = Tube(2005, 2.3, 5, 2.5, 7); jumeau.TypeId = new(29);
+    Verifier("le nom ne départage pas deux jumeaux", Paires(Partiel([gaines[1]], [Tube(2004, 2, 5, 2.5, 7), jumeau], [renomme, Gaine(3099, 30, 2.5)]).Resultat), "CVC vs PLB:1002/2004?3050 CVC vs PLB:1002/2005?3050 (0 0 2)");
+    // Allongée des deux côtés et décalée : pas sûr, mais l'original est à 13 cm. Signalé, au lieu de compter les deux sans rien dire.
+    var allongee = Partiel([gaines[1]], [tubes[1]], [Tube(3051, 2.13, 4.2, 2.5, 7.6), Gaine(3099, 30, 2.5)]).Resultat;
+    Verifier("copie changée des deux côtés : signalée", Paires(allongee), "CVC vs PLB:1002/2002?3051 CVC vs PLB:1002/3051 (0 0 1)");
+    Verifier("copies sans original", string.Join(" ", allongee.SansOriginal.Select(o => o.Element.Id.Value)), "3099");
     // Le calorifuge suit son tuyau, sauf si la copie n'en a pas.
     Element[] isole = [Tube(2009, 2, 5, 2.5, 7), Isolant(2010, 2009, 2, 5, 2.5, 7)];
     Verifier("calorifuge copié avec son tuyau", Paires(Partiel([gaines[1]], isole, [Tube(3019, 2, 5, 2.0, 7), Isolant(3020, 3019, 2, 5, 2.0, 7), Gaine(3099, 30, 2.5)]).Resultat), " (2 2 0)");
@@ -476,7 +498,8 @@ Verifier("un fichier qui n'est pas un classeur est refusé", Refus(pasExcel), "C
     var avecDoute = Partiel([.. gaines], [.. tubes, Tube(2004, 3, 9, 2.5, 11), Tube(2005, 3.3, 9, 2.5, 11)], [Gaine(3001, 1, 2.1), Gaine(3002, 6, 2.5), Tube(3014, 3.15, 9, 2.9, 11)]).Resultat;
     Rapport.Ecrire(rapportPartiel, "PRJ_SYN", avecDoute, new Zone(-0.5, 3.25), 0.001, new Repere(new P(), new P(1, 0, 0), new P(0, 1, 0)));
     var lu = System.Xml.Linq.XDocument.Load(rapportPartiel);
-    Verifier("rapport : copies", $"{lu.Root!.Element("copies")} {string.Join(" ", lu.Descendants("clashobject").Select(o => (string?)o.Attribute("copie")).Where(a => a != null))}", "<copies remplaces=\"2\" deplaces=\"1\" incertains=\"3\" /> 3014 3014 3014");
+    Verifier("rapport : copies", $"{new System.Xml.Linq.XElement("copies", lu.Root!.Element("copies")!.Attributes())} {string.Join(" ", lu.Descendants("clashobject").Select(o => (string?)o.Attribute("copie")).Where(a => a != null))}", "<copies remplaces=\"2\" deplaces=\"1\" incertains=\"3\" sans_original=\"0\" /> 3014 3014 3014");
+    Verifier("rapport : chaque copie et son original", string.Join(" ", lu.Descendants("copie").OrderBy(c => (int)c.Attribute("original")!).Select(c => $"{(string?)c.Attribute("original")}>{(string?)c.Attribute("id")}:{(string?)c.Attribute("sur")}:{(string?)c.Attribute("ecart_mm")}").Take(3)), "1001>3001:oui:400 1002>3002:oui:0 2003>3014:non:1218");
 }
 
 var place = new Localisation(ensemble);

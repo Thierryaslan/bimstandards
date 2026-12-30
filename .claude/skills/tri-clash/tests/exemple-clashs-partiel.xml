@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <exchange units="m" filename="PRJ_SYN.rvt" source="plugin-revit" version="1">
   <zone bas="-0.5000" haut="3.2500" />
-  <copies remplaces="2" deplaces="1" incertains="3" />
+  <copies remplaces="2" deplaces="1" incertains="3" sans_original="0">
+    <copie id="3014" original="2003" sur="non" ecart_mm="1218" />
+    <copie id="3014" original="2004" sur="non" ecart_mm="427" />
+    <copie id="3014" original="2005" sur="non" ecart_mm="427" />
+    <copie id="3001" original="1001" sur="oui" ecart_mm="400" />
+    <copie id="3002" original="1002" sur="oui" ecart_mm="0" />
+  </copies>
   <batchtest>
     <clashtests>
       <clashtest name="CVC vs PLB" test_type="hard" tolerance="0.0010">

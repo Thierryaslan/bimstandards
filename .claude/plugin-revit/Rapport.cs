@@ -90,9 +90,21 @@ namespace SyntheseTrous
 
             if (resultat.Lumieres > 0) Balise("lumieres", null, ("nombre", resultat.Lumieres.ToString(CultureInfo.InvariantCulture)));
             if (resultat.Demolis > 0) Balise("demolis", null, ("nombre", resultat.Demolis.ToString(CultureInfo.InvariantCulture)));
-            if (resultat.Remplaces + resultat.Incertains > 0)
-                Balise("copies", null, ("remplaces", resultat.Remplaces.ToString(CultureInfo.InvariantCulture)), ("deplaces", resultat.Deplaces.ToString(CultureInfo.InvariantCulture)),
-                       ("incertains", resultat.Incertains.ToString(CultureInfo.InvariantCulture)));
+            if (resultat.Liens.Count + resultat.SansOriginal.Count > 0)
+            {
+                string Id(Objet o) => Lecture.Numero(o.Element.Id).ToString(CultureInfo.InvariantCulture);
+                x.WriteStartElement("copies");
+                foreach (var (nom, n) in new[] { ("remplaces", resultat.Remplaces), ("deplaces", resultat.Deplaces), ("incertains", resultat.Incertains), ("sans_original", resultat.SansOriginal.Count) })
+                    x.WriteAttributeString(nom, n.ToString(CultureInfo.InvariantCulture));
+                foreach (var (o, ecart) in resultat.Liens) // de quoi vérifier la reconnaissance, réseau par réseau
+                    Balise("copie", null, ("id", Id(o.Copie!)), ("original", Id(o)), ("sur", o.CopieSure ? "oui" : "non"), ("ecart_mm", N(ecart * 1000, "0")));
+                foreach (var o in resultat.SansOriginal)
+                {
+                    var (famille, type, _) = Decrire(o.Maquette.Doc, o.Element);
+                    Balise("sans_original", null, ("id", Id(o)), ("nom", $"{o.Element.Category?.Name} / {famille} / {type}"));
+                }
+                x.WriteEndElement();
+            }
             x.WriteStartElement("batchtest");
             x.WriteStartElement("clashtests");
             var rangs = new Dictionary<string, int>(); // deux maquettes d'un même lot : deux tests du même nom, des numéros qui se suivent
