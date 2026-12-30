@@ -36,6 +36,7 @@ METRES = {"m": 1.0, "cm": 0.01, "mm": 0.001, "ft": 0.3048, "in": 0.0254, "km": 1
 RESEAUX = {"gaine", "canalisation", "cable", "calorifuge", "equipement", "reseau"}  # reseau : nature exacte inconnue
 FAMILLES = RESEAUX | {"porteur", "paroi", "cloison", "plafond", "second_oeuvre", "piece", "autre"}
 # Le même appareil peut porter un seul ID pour tous ses exemplaires : au-delà de cette distance, ce n'est pas le même.
+PORTEE_RECOPIE_M = 0.3  # un réseau recopié sans changement donne le même point de clash ; un peu de marge s'il a été ajusté
 PORTEE_EXEMPLAIRE_M = 2
 # Une maquette Revit liée apparaît sous la forme « PRJ_CVC.rvt : 53 : emplacement <Non partagé> ».
 FICHIER = re.compile(r"^(.*\.(?:nwc|nwd|nwf|rvt|ifc|dwg|dgn))(?: : .*)?$", re.IGNORECASE)
@@ -323,7 +324,8 @@ def nom_revit(noeuds):
     return nom
 
 
-def lire_element(noeud, regles, candidats=()):
+def lire_element(noeud, regles, candidats=(), lot_choisi=False):
+    """lot_choisi : la personne a écrit elle-même le lot de ce côté du test, dans la fenêtre du plugin Revit."""
     chemin = [(n.text or "").strip() for tag in ("pathlink/node", "pathlink/path") for n in noeud.findall(tag)]
     chemin = [n for n in chemin if n]
     calque = _texte(noeud, "layer")
@@ -350,7 +352,8 @@ def lire_element(noeud, regles, candidats=()):
     e.famille = next((f for f, mots in regles.get("types", {}).items() if any(contient_mot(nom, m) for m in mots)), e.famille)
     taille = [_nombre(v) for v in noeud.get("taille_m", "").split(" x ")]
     e.taille = tuple(taille) if len(taille) == 3 and None not in taille else None
-    e.lot = attribuer_lot(e, [nom, *utiles], regles, list(candidats))
+    # Des réseaux copiés dans la maquette de synthèse sont tous dans le même fichier : son nom ne dit pas leur lot.
+    e.lot = candidats[0] if lot_choisi and len(candidats) == 1 else attribuer_lot(e, [nom, *utiles], regles, list(candidats))
     # Sans catégorie, un élément d'un lot technique reste au moins un réseau.
     if e.famille == "autre" and set(e.lot.split(" ou ")) <= set(regles.get("reglages", {}).get("reseaux", [])):
         e.famille = "calorifuge" if re.search(r"\bisola(tion|nt)", simplifier(nom)) else "reseau"
@@ -381,7 +384,7 @@ def lire_rapport(chemin, regles):
         nonlocal incomplets
         # Dans un rapport, le premier élément vient du côté gauche du test (Sélection A), le second du droit.
         cotes = [lots_du_cote(test, cote, regles.get("lots", {})) for cote in ("left", "right")]
-        objets = [lire_element(o, regles, c)
+        objets = [lire_element(o, regles, c, origine.revit)
                   for o, c in zip(noeud.findall("clashobjects/clashobject"), [*cotes, []])]
         if len(objets) != 2:
             incomplets += 1
@@ -389,8 +392,8 @@ def lire_rapport(chemin, regles):
         distance = _nombre(noeud.get("distance"))
         pos = noeud.find("clashpoint/pos3f")
         xyz = tuple(_nombre(pos.get(k)) for k in "xyz") if pos is not None else (None,)
-        repere, _, niveau = _texte(noeud, "gridlocation").rpartition(" : ")
-        if not niveau:
+        repere, _, niveau = f' {_texte(noeud, "gridlocation")}'.rpartition(" : ")  # sans files, le texte commence par « : »
+        if not niveau.strip():
             niveau = next((o.calque for o in objets if o.calque), "")
         niveau = regles.get("niveaux", {}).get(niveau.strip(), niveau)
         clashs.append(Clash(
@@ -997,7 +1000,8 @@ def comparer(sujets, anciens, tests, resolus=frozenset(), origine=Origine()):
     tests : noms des tests du nouveau rapport. resolus : clés et GUID des clashs que Navisworks dit résolus.
     """
     bilan = Bilan()
-    par_cle, par_guid, par_paire, par_element = (defaultdict(list) for _ in range(4))
+    par_cle, par_guid, par_paire, par_element, par_lieu = (defaultdict(list) for _ in range(5))
+    case = lambda p: (math.floor(p[0]), math.floor(p[1]))
     # Un test renommé ou découpé (« CVC vs PLB ELE » devient « CVC vs PLB » et « CVC vs ELE ») garde son suivi :
     # si l'ancien test n'est plus dans le rapport, la même paire d'éléments suffit à reconnaître le clash.
     paire = lambda test, cle: cle.removeprefix(f"{test} | ") if cle else ""
@@ -1013,6 +1017,10 @@ def comparer(sujets, anciens, tests, resolus=frozenset(), origine=Origine()):
             for i in set(paire(test, cle).split(" | ")) if cle and point and origine.revit else ():
                 par_element[test if test in tests else "", i].append(piste)
     exemplaires = Counter(c.cle for s in sujets for c in s.clashs)
+    for a in anciens if origine.revit else ():
+        for _, cle, guid, point in a.traces:
+            if point and cle not in exemplaires:  # une paire encore là garde son propre numéro
+                par_lieu[case(point)].append((a, guid, point))
 
     def retrouver(c):
         pistes = (c.cle and par_cle.get(c.cle)) or par_guid.get(c.guid) or par_paire.get(paire(c.test, c.cle)) or []
@@ -1026,6 +1034,11 @@ def comparer(sujets, anciens, tests, resolus=frozenset(), origine=Origine()):
             lots = {c.a.lot, c.b.lot}
             pistes = [p for i in (c.a.id, c.b.id) for test in (c.test, "") for p in par_element.get((test, i), ())
                       if ecart_m(p) <= 1 and set(str(p[0].ligne.get("Lots")).split(" / ")) == lots]
+            if not pistes:
+                # Des réseaux recopiés dans la maquette ont tous un nouvel ID : il reste l'endroit et les lots.
+                x, y = case(c.point)
+                pistes = [p for i in (-1, 0, 1) for j in (-1, 0, 1) for p in par_lieu.get((x + i, y + j), ())
+                          if ecart_m(p) <= PORTEE_RECOPIE_M and set(str(p[0].ligne.get("Lots")).split(" / ")) == lots]
         # Un sujet encore actif l'emporte sur un sujet sorti qui aurait porté le même clash.
         return min(pistes, key=lambda p: (p[0].sorti, ecart_m(p)))[0] if pistes else None
 

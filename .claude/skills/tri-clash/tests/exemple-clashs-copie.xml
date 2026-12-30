@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="utf-8"?>
+<exchange units="m" filename="PRJ_SYN.rvt" source="plugin-revit" version="1">
+  <zone bas="49.5000" haut="53.2500" />
+  <batchtest>
+    <clashtests>
+      <clashtest name="CVC vs PLB" test_type="hard" tolerance="0.0010">
+        <left elements="2">
+          <clashselection>
+            <locator>maquettes/CVC</locator>
+          </clashselection>
+        </left>
+        <right elements="4">
+          <clashselection>
+            <locator>maquettes/PLB</locator>
+          </clashselection>
+        </right>
+        <clashresults>
+          <clashresult name="Conflit1" status="new" distance="-0.1388">
+            <clashpoint>
+              <pos3f x="1000.3405" y="504.1742" z="51.4000" />
+            </clashpoint>
+            <gridlocation> : RDC</gridlocation>
+            <clashobjects>
+              <clashobject taille_m="0.50 x 6.00 x 0.30">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>801</value>
+                </objectattribute>
+                <layer>RDC</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>RDC</node>
+                  <node>Gaine</node>
+                  <node>Gaine rectangulaire</node>
+                  <node>Acier galva</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="0.14 x 1.00 x 0.14">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>805</value>
+                </objectattribute>
+                <layer>RDC</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>RDC</node>
+                  <node>Isolations</node>
+                  <node>Isolation</node>
+                  <node>19 mm</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+          <clashresult name="Conflit2" status="new" distance="-0.0991">
+            <clashpoint>
+              <pos3f x="1000.3405" y="504.1742" z="51.4000" />
+            </clashpoint>
+            <gridlocation> : RDC</gridlocation>
+            <clashobjects>
+              <clashobject taille_m="0.50 x 6.00 x 0.30">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>801</value>
+                </objectattribute>
+                <layer>RDC</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>RDC</node>
+                  <node>Gaine</node>
+                  <node>Gaine rectangulaire</node>
+                  <node>Acier galva</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="0.10 x 1.00 x 0.10">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>803</value>
+                </objectattribute>
+                <layer>RDC</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>RDC</node>
+                  <node>Canalisation</node>
+                  <node>Canalisation</node>
+                  <node>PVC</node>
+                  <node>Canalisation</node>
+                  <node>EU</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+        </clashresults>
+      </clashtest>
+      <clashtest name="CVC vs ELE" test_type="hard" tolerance="0.0010">
+        <left elements="2">
+          <clashselection>
+            <locator>maquettes/CVC</locator>
+          </clashselection>
+        </left>
+        <right elements="2">
+          <clashselection>
+            <locator>maquettes/ELE</locator>
+          </clashselection>
+        </right>
+        <clashresults>
+          <clashresult name="Conflit1" status="new" distance="-0.1000">
+            <clashpoint>
+              <pos3f x="999.2179" y="506.1248" z="51.3500" />
+            </clashpoint>
+            <gridlocation> : RDC</gridlocation>
+            <clashobjects>
+              <clashobject taille_m="0.50 x 6.00 x 0.30">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>801</value>
+                </objectattribute>
+                <layer>RDC</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>RDC</node>
+                  <node>Gaine</node>
+                  <node>Gaine rectangulaire</node>
+                  <node>Acier galva</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="0.30 x 0.50 x 0.10">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>804</value>
+                </objectattribute>
+                <layer>RDC</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>RDC</node>
+                  <node>Chemins de câbles</node>
+                  <node>Chemin de câbles</node>
+                  <node>Dalle marine</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+        </clashresults>
+      </clashtest>
+      <clashtest name="CVC vs STR" test_type="hard" tolerance="0.0010">
+        <left elements="2">
+          <clashselection>
+            <locator>maquettes/CVC</locator>
+          </clashselection>
+        </left>
+        <right elements="3">
+          <clashselection>
+            <locator>maquettes/STR</locator>
+          </clashselection>
+        </right>
+        <clashresults>
+          <clashresult name="Conflit1" status="new" distance="-0.5000">
+            <clashpoint>
+              <pos3f x="999.5295" y="505.5544" z="51.3500" />
+            </clashpoint>
+            <gridlocation> : RDC</gridlocation>
+            <passage traverse="oui" forme="rectangulaire" largeur_mm="500" hauteur_mm="300">
+              <axe x="999.5295" y="505.5544" z="51.3500" />
+            </passage>
+            <clashobjects>
+              <clashobject taille_m="0.50 x 6.00 x 0.30">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>801</value>
+                </objectattribute>
+                <layer>RDC</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>RDC</node>
+                  <node>Gaine</node>
+                  <node>Gaine rectangulaire</node>
+                  <node>Acier galva</node>
+                </pathlink>
+              </clashobject>
+              <clashobject taille_m="8.00 x 0.20 x 3.00">
+                <objectattribute>
+                  <name>ID d'élément</name>
+                  <value>501</value>
+                </objectattribute>
+                <layer>Niv 0</layer>
+                <pathlink>
+                  <node>Fichier</node>
+                  <node>PRJ_SYN.rvt</node>
+                  <node>PRJ_STR_R12.rvt : 4 : emplacement &lt;Non partagé&gt;</node>
+                  <node>Niv 0</node>
+                  <node>Murs</node>
+                  <node>Mur de base</node>
+                  <node>Voile BA 20</node>
+                </pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+        </clashresults>
+      </clashtest>
+      <clashtest name="CVC vs PLB" test_type="hard" tolerance="0.0010">
+        <left elements="1">
+          <clashselection>
+            <locator>maquettes/CVC</locator>
+          </clashselection>
+        </left>
+        <right elements="4">
+          <clashselection>
+            <locator>maquettes/PLB</locator>
+          </clashselection>
+        </right>
+        <clashresults />
+      </clashtest>
+      <clashtest name="CVC vs ELE" test_type="hard" tolerance="0.0010">
+        <left elements="1">
+          <clashselection>
+            <locator>maquettes/CVC</locator>
+          </clashselection>
+        </left>
+        <right elements="2">
+          <clashselection>
+            <locator>maquettes/ELE</locator>
+          </clashselection>
+        </right>
+        <clashresults />
+      </clashtest>
+      <clashtest name="CVC vs STR" test_type="hard" tolerance="0.0010">
+        <left elements="1">
+          <clashselection>
+            <locator>maquettes/CVC</locator>
+          </clashselection>
+        </left>
+        <right elements="3">
+          <clashselection>
+            <locator>maquettes/STR</locator>
+          </clashselection>
+        </right>
+        <clashresults />
+      </clashtest>
+      <clashtest name="PLB vs ELE" test_type="hard" tolerance="0.0010">
+        <left elements="4">
+          <clashselection>
+            <locator>maquettes/PLB</locator>
+          </clashselection>
+        </left>
+        <right elements="2">
+          <clashselection>
+            <locator>maquettes/ELE</locator>
+          </clashselection>
+        </right>
+        <clashresults />
+      </clashtest>
+      <clashtest name="PLB vs STR" test_type="hard" tolerance="0.0010">
+        <left elements="4">
+          <clashselection>
+            <locator>maquettes/PLB</locator>
+          </clashselection>
+        </left>
+        <right elements="3">
+          <clashselection>
+            <locator>maquettes/STR</locator>
+          </clashselection>
+        </right>
+        <clashresults />
+      </clashtest>
+      <clashtest name="ELE vs STR" test_type="hard" tolerance="0.0010">
+        <left elements="2">
+          <clashselection>
+            <locator>maquettes/ELE</locator>
+          </clashselection>
+        </left>
+        <right elements="3">
+          <clashselection>
+            <locator>maquettes/STR</locator>
+          </clashselection>
+        </right>
+        <clashresults />
+      </clashtest>
+    </clashtests>
+  </batchtest>
+  <trous>{"format":"trous-revit","version":1,"maquette":"PRJ_STR_R12","revit":"2024","date":"2026-12-30","reperes":{"synthese":[[1000,500,50],[0.877582562,0.479425539,0],[-0.479425539,0.877582562,0]]},"parois":{
+"501":{"categorie":"Murs","type":"","niveau":"Niv 0","bords":[[[0,5,0],[8,5,0],[8,5,3],[0,5,3]]],"trous":[]},
+"502":{"categorie":"Sols","type":"","niveau":"Niv 0","bords":[[[0,0,3],[8,0,3],[8,10,3],[0,10,3]]],"trous":[]}
+},"reservations":[
+{"id":"590","famille":"RSV_RECT","type":"","niveau":"","forme":"rectangulaire","largeur_mm":400,"hauteur_mm":400,"centre":[6,5.1,1.5],"axes":[[0.2,0,0],[0,0.2,0],[0,0,0.2]],"cases":[],"percee":false,"paroi":"501"}
+]}</trous>
+</exchange>

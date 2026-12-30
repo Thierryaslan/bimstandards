@@ -1,8 +1,8 @@
 """Le rapport écrit par le plugin Revit « Détecter les clashs », lu par tri-clash.
 
-exemple-clashs-revit.xml vient du vrai code du plugin, sur une fausse maquette de synthèse. Pour le refaire après un changement :
-    cd .claude/plugin-revit/essais && dotnet run -- ../../skills/tri-clash/tests/exemple-trous.json \
-        ../../skills/tri-clash/tests/exemple-clashs-revit.xml
+Les deux exemples viennent du vrai code du plugin, sur de fausses maquettes de synthèse : exemple-clashs-revit.xml avec les lots en lien,
+exemple-clashs-copie.xml avec les réseaux copiés dans la maquette ouverte. Pour les refaire après un changement :
+    cd .claude/plugin-revit/essais && T=../../skills/tri-clash/tests && dotnet run -- $T/exemple-trous.json $T/exemple-clashs-revit.xml $T/exemple-clashs-copie.xml
 """
 import re
 import sys
@@ -15,11 +15,12 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 import tri_clash as t  # noqa: E402
 
 EXEMPLE = Path(__file__).parent / "exemple-clashs-revit.xml"
+COPIE = Path(__file__).parent / "exemple-clashs-copie.xml"
 REGLES = t.charger_regles(t.REGLES_PAR_DEFAUT)
 
 
-def variante(dossier, nom, *remplacements):
-    texte = EXEMPLE.read_text(encoding="utf-8")
+def variante(dossier, nom, *remplacements, de=EXEMPLE):
+    texte = de.read_text(encoding="utf-8")
     for avant, apres in remplacements:
         assert re.search(avant, texte), avant
         texte = re.sub(avant, apres, texte)
@@ -216,3 +217,57 @@ def test_un_tuyau_couche_dans_la_dalle_n_est_pas_une_reservation(tmp_path):
                                      'traverse="oui" forme="rectangle" largeur_mm="13911" hauteur_mm="125"'))
     s = par_id(t.analyser(r, REGLES)[0])["704"]
     assert s.tri == t.ARBITRER and "couché" in s.raison
+
+
+# --- Les réseaux de tous les lots copiés dans la même maquette
+
+def resume(sujets):
+    return {s.numero: (" / ".join(s.lots), s.tri, s.etat) for s in sujets}
+
+
+def test_reseaux_copies_le_lot_vient_de_la_fenetre_du_plugin(tmp_path):
+    attendu = {"S-001": ("CVC / PLB", t.ARBITRER, t.NOUVEAU), "S-002": ("CVC / ELE", t.ARBITRER, t.NOUVEAU), "S-003": ("CVC / STR", t.RESERVATION, t.NOUVEAU)}
+    assert resume(t.analyser(COPIE, REGLES)[0]) == attendu
+    # Le nom du fichier ne dit pas le lot de ce qu'il contient, même s'il en cite un.
+    r = variante(tmp_path, "r.xml", (r"PRJ_SYN\.rvt", "PRJ_SYN_ELE_CVC.rvt"), de=COPIE)
+    assert resume(t.analyser(r, REGLES)[0]) == attendu
+
+
+def test_niveau_d_une_maquette_sans_files():
+    assert {(c.repere, c.niveau) for s in t.analyser(COPIE, REGLES)[0] for c in s.clashs} == {("", "RDC")}
+
+
+def recopie(dossier, *autres):
+    """Le même projet après une nouvelle copie des réseaux : Revit leur donne de nouveaux ID. Le voile en lien garde le sien."""
+    return variante(dossier, "recopie.xml", (r"<value>8(\d\d)</value>", r"<value>9\1</value>"), *autres, de=COPIE)
+
+
+def test_reseaux_recopies_le_suivi_continue(tmp_path):
+    precedent = suivi(tmp_path, COPIE)
+    classeur = load_workbook(precedent)
+    f = classeur["Sujets"]
+    f.cell(2, t.COLONNES.index("Commentaire") + 1, "Baisser l'EU de 20 cm")
+    classeur.save(precedent)
+    sujets, bilan, _ = t.analyser(recopie(tmp_path), REGLES, precedent)
+    assert {n: x[2] for n, x in resume(sujets).items()} == dict.fromkeys(("S-001", "S-002", "S-003"), t.PERSISTANT)
+    assert sujets[0].suivi["Commentaire"] == "Baisser l'EU de 20 cm" and not bilan.sortis
+
+
+def test_reseaux_recopies_un_conflit_ailleurs_est_nouveau(tmp_path):
+    precedent = suivi(tmp_path, COPIE)
+    # Le chemin de câbles a bougé et touche maintenant la gaine 1 m plus loin.
+    texte = COPIE.read_text(encoding="utf-8")
+    clash = re.search(r'(?s)<clashtest name="CVC vs ELE".*?<pos3f x="([\d.]+)"', texte).group(1)
+    r = recopie(tmp_path, (f'<pos3f x="{clash}"', f'<pos3f x="{float(clash) + 1:.4f}"'))
+    sujets, bilan, _ = t.analyser(r, REGLES, precedent)
+    ele = next(s for s in sujets if "ELE" in s.lots)
+    assert (ele.numero, ele.etat) == ("S-004", t.NOUVEAU)
+    assert [(a.numero, a.ligne["État"]) for a in bilan.sortis] == [("S-002", t.ABSENT)]
+
+
+def test_meme_endroit_mais_autres_lots_reste_un_autre_sujet(tmp_path):
+    # Réseaux en lien, donc des ID qui durent : le tube PLB corrigé ne prête pas son numéro au câble qui passe au même endroit.
+    precedent = suivi(tmp_path, COPIE)
+    r = recopie(tmp_path, ("CVC vs PLB", "CVC vs SPK"), ("maquettes/PLB", "maquettes/SPK"))
+    sujets, _, _ = t.analyser(r, REGLES, precedent)
+    assert next(s for s in sujets if "SPK" in s.lots).etat == t.NOUVEAU
