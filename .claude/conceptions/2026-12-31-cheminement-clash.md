@@ -46,7 +46,8 @@ Une image 3D par solution montre le réseau actuel, l'obstacle et le nouveau tra
 - Déplace les gaines rectangulaires et rondes et les tuyaux, sur des tronçons droits et horizontaux.
 - Contrôle contre tous les lots chargés, y compris les copies `SYN_` déjà faites, à la main ou par l'outil.
 
-**Plus tard, dans cet ordre** : chemins de câbles, tronçons verticaux, changement de section (500 x 300 en 750 x 200).
+**Plus tard, dans cet ordre** : chemins de câbles, tronçons verticaux, changement de section (500 x 300 en 750 x 200),
+pose de l'objet de réservation.
 
 **Annoncé « à étudier à la main », avec la raison** : réseau en pente, piquage dans la zone à dévier, clash sur un té, un coude,
 un accessoire ou un équipement, tronçon trop court, réseau flexible, élément de fabrication. Dans un sujet à plusieurs tronçons,
@@ -57,7 +58,8 @@ seul le tronçon concerné part à la main.
 **À ne jamais faire**
 - Annoncer « aucun clash » quand un lot n'est pas chargé, ou qu'un objet n'a pas pu être lu, sans le dire.
 - Donner une cote qui ne vient pas du moteur de calcul. Claude n'estime rien en 3D.
-- Percer ou déplacer un élément de structure. Un percement est seulement cité comme une piste, avec « avis du BE structure obligatoire ».
+- Percer une poutre, un poteau ou une fondation : c'est seulement cité comme une piste, avec « avis du BE structure obligatoire ».
+- Présenter une réservation comme acquise. Un voile ou une dalle se traverse avec une demande, que la structure valide ou refuse.
 - Écrire ou supprimer dans la maquette sans accord. Synchroniser, même sur demande : c'est la personne qui le fait.
 
 ## 4. Les règles du projet
@@ -71,6 +73,7 @@ Un fichier `regles-cheminement.toml`, copié par projet comme `regles-projet.tom
 | `fixes` | STR, CM, ARC | Lots qui ne bougent jamais |
 | `gravitaires` | EU, EV, EP, condensats | Mots du type de système qui désignent un réseau en pente, en plus de la pente lue |
 | `jeu_mm` | 50 | Distance voulue entre le réseau, isolant compris, et le reste. Peut être précisé par paire de lots |
+| `jeu_reservation_mm` | 50 | Jeu de chaque côté du réseau, isolant compris, pour la taille de la réservation à demander |
 | `hauteur_libre_min_m` | vide | Vide : la hauteur est affichée, sans être jugée |
 | `deport_max_mm` | 1000 | Décalage le plus grand essayé |
 | `pas_mm` | 50 | Pas de recherche |
@@ -96,10 +99,10 @@ Un fichier `regles-cheminement.toml`, copié par projet comme `regles-projet.tom
    `Collision.Comparer`, le calcul déjà utilisé par « Détecter les clashs ».
    - Sans le jeu, un contact est un **clash**. Avec le jeu, c'est un **jeu insuffisant** : signalé, pas éliminé.
    - Une poutre, un poteau ou une fondation traversés sont toujours un clash : le tracé est refusé.
-   - Une cloison traversée est une **réservation à demander**, avec sa taille.
-   - Un voile ou une dalle non percés : le tracé n'est montré que si aucun autre ne passe, avec « réservation à faire accepter par le BE
-     structure ». Il ne s'applique qu'après cet accord. **Question 1, partie 12.**
-   - Dans un trou assez grand, il n'y a rien à signaler.
+   - Un voile, une dalle ou une cloison peuvent être traversés. C'est une **réservation à demander**, avec sa taille et sa position. La
+     structure dira si elle est validée.
+   - S'il y a déjà un trou ou une réservation à cet endroit : assez grand et pas refusé, on le réutilise. Trop petit, on demande de
+     l'agrandir. **Refusé, le tracé n'est pas proposé.** Le plugin lit déjà ces cases sur les objets de réservation.
    - Ne comptent pas : le tronçon lui-même, sa propre copie `SYN_`, ce qui est raccordé à ses extrémités, les originaux déjà remplacés
      par une copie, et ce que la détection ignore déjà (pièces, objets démolis, objets de réservation).
 6. **Le classement.** Sans clash d'abord, puis sans nouvelle réservation, jeu respecté, hauteur libre suffisante si elle est réglée, moins de coudes,
@@ -145,6 +148,9 @@ dit et on propose de retirer ou d'essayer une variante.
 avant. Si une famille arrive quand même, on n'annule pas : on supprime les éléments créés par leur ID, on valide et on le signale. L'effet
 de Ctrl+Z après coup est à tester, il n'est pas promis.
 
+**Réservations.** Le tracé s'applique sans attendre l'avis de la structure, car la demande se fait à partir de lui. La fiche de la copie
+retient les réservations dont elle dépend.
+
 **Si le tronçon a déjà une copie `SYN_`**, le tracé repart de l'original et remplace la copie, après accord.
 
 ## 7. Au nouvel indice du lot
@@ -161,6 +167,8 @@ Pour chaque copie des sous-projets `SYN_` du lot, le moteur compare la maquette 
 
 Claude présente toute la liste, attend l'accord, puis supprime par ID. Un élément emprunté par un collègue arrête la suppression. La liste de ce
 qui a été supprimé est gardée dans un fichier.
+
+**Au retour de la structure**, le même contrôle signale les copies dont une réservation est refusée, et Claude propose un autre tracé.
 
 **Copies faites à la main**, sans fiche : l'original est retrouvé comme dans la partie 5. S'il ne l'est plus, c'est que le lot a changé son
 réseau : le tracé de la copie suffit alors pour dire s'il l'a repris.
@@ -230,19 +238,20 @@ tronçon trop court, piquage, réseau parallèle), le reste sur la fausse maquet
 ## 11. Points à vérifier dans Revit
 
 Vus dans la documentation de l'API 2023 et 2025, pas encore essayés :
-- le chargement d'un moteur .NET par le pont. Le plugin actuel n'a lu une vraie maquette que dans Revit 2023, et des scripts connus du
-  pont demandent 2024 ou plus : les deux n'ont peut-être jamais tourné dans la même version ;
+- le chargement d'un moteur .NET par le pont, **dans Revit 2023 d'abord**. Attention, `ElementId.Value` et `ElementId(Int64)` n'existent
+  pas en 2023 : un script qui les utilise s'y arrête. Le moteur passe par `Lecture.Numero`, qui gère les deux cas ;
+- le moteur porte un autre nom que le plugin installé (`MoteurCheminement`, pas `SyntheseTrous`), sinon Revit pourrait garder l'ancien ;
 - l'import d'un skill qui contient un `.dll` : un skill avec un `.zip` a déjà été refusé ;
 - la copie d'un tronçon isolé depuis un lien : ce que deviennent son système, son isolant et son niveau ;
 - les coudes choisis par Revit : bon type et bonne taille.
 
-## 12. À trancher et à confirmer
+## 12. Décisions
 
-**Questions ouvertes**
-1. **Un tracé peut-il traverser un voile ou une dalle pas encore percés ?** Écrit ici : seulement en dernier recours, avec l'accord du BE structure.
-2. **Quelle version de Revit pour la maquette de synthèse ?** Elle fixe la version essayée en premier.
+**Décidé le 31/12/2026**
+1. Un tracé peut traverser un voile ou une dalle pas encore percés. La demande de réservation suit, et la structure la valide ou non.
+2. Revit 2023 est essayé en premier. Les versions 2024 et 2025 restent compilées.
 
-**Choix faits sans demander**
+**Choix faits sans demander, à corriger si besoin**
 
 1. Les valeurs de départ de la partie 4.
 2. L'état « Corrigé en synthèse » dans tri-clash.
